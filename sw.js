@@ -1,7 +1,7 @@
 // Offline support: the page from the network when it can, everything else from cache.
 // The cloud forecast is kept by the page (localStorage), so the last one shows offline.
 // Bump CACHE when files are added or removed.
-const CACHE = 'night-v1';
+const CACHE = 'night-v2';
 const FILES = [
     './',
     'index.html',

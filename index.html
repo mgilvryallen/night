@@ -1442,7 +1442,7 @@ function drawStatic(moment) {
     const clear = 1 - (c.cloud ?? 0) * 0.5;
 
     // the Milky Way: soft light, only where the sky is dark enough to show it
-    const mwVis = clamp((c.nelm - 5.0) / 1.3, 0, 1) * clear;
+    const mwVis = clamp((c.nelm - 5.4) / 1.2, 0, 1) * clear;
     if (mwVis > 0.02) {
         const spr = milkySprite();
         const size = F * 0.085;
@@ -1454,7 +1454,7 @@ function drawStatic(moment) {
             if (!q || q[0] < -size || q[0] > W + size || q[1] < -size || q[1] > H) continue;
             const fade = clamp(v[2] * 4, 0, 1);
             // the outline's levels nest, so brighter parts already get more points; keep each one gentle
-            ctx.globalAlpha = 0.02 * (0.5 + 0.1 * mw.lv[i]) * mwVis * fade;
+            ctx.globalAlpha = 0.014 * (0.5 + 0.1 * mw.lv[i]) * mwVis * fade;
             ctx.drawImage(spr, q[0] - size, q[1] - size, size * 2, size * 2);
         }
         ctx.globalAlpha = 1;
