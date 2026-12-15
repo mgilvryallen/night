@@ -1,0 +1,27 @@
+{
+  "name": "Night",
+  "short_name": "Night",
+  "description": "Tonight's sky over any place you pick: how many stars you'll see at the darkest, from the moon, twilight, clouds and the glow of nearby towns, with the planets, the Milky Way and shooting stars when a meteor shower is on. Drag to look around, and tap for the night hour by hour.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#070a14",
+  "theme_color": "#070a14",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

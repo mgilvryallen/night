@@ -1,0 +1,2273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Night</title>
+    <meta name="description" content="Tonight's sky over any place you pick: how many stars you'll see at the darkest, from the moon, twilight, clouds and the glow of nearby towns, with the planets, the Milky Way and shooting stars when a meteor shower is on. Drag to look around, and tap for the night hour by hour.">
+    <meta name="theme-color" content="#070a14">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Night">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
+    <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="icons/icon-180.png">
+    <style>
+        @font-face {
+            font-family: 'Rug Pull';
+            src: url('fonts/TAYRugPull.otf') format('opentype');
+            font-display: swap;
+        }
+
+        @font-face {
+            font-family: 'Lumios Typewriter';
+            src: url('fonts/LumiosTypewriter-Old.ttf') format('truetype');
+            font-display: swap;
+        }
+
+        :root {
+            --ink: #e9eef6;
+            --soft: #a3afc2;
+            --paper: #f6f8fa;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html, body {
+            height: 100%;
+            overflow: hidden;
+            background: #070a14;
+        }
+
+        body {
+            font-family: 'Lumios Typewriter', Georgia, serif;
+            color: var(--ink);
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        canvas#sky {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+            touch-action: none;
+            cursor: grab;
+        }
+
+        canvas#sky.dragging {
+            cursor: grabbing;
+        }
+
+        .reading {
+            position: fixed;
+            top: calc(26px + env(safe-area-inset-top));
+            left: calc(24px + env(safe-area-inset-left));
+            right: calc(24px + env(safe-area-inset-right));
+            pointer-events: none;
+            transition: opacity 1.2s ease;
+            text-shadow: 0 1px 12px rgba(4, 6, 12, 0.7);
+        }
+
+        .place {
+            pointer-events: auto;
+            display: inline-block;
+            font-size: 15px;
+            letter-spacing: 0.02em;
+            color: var(--soft);
+            background: none;
+            border: 0;
+            font-family: inherit;
+            padding: 6px 0;
+            cursor: pointer;
+            text-shadow: inherit;
+        }
+
+        .place::after {
+            content: ' ›';
+            opacity: 0.6;
+        }
+
+        .count {
+            pointer-events: auto;
+            cursor: pointer;
+            display: inline-block;
+            font-family: 'Rug Pull', Georgia, serif;
+            font-weight: normal;
+            font-size: clamp(60px, 20vw, 112px);
+            line-height: 0.95;
+            margin-top: 2px;
+        }
+
+        .count small {
+            font-size: 0.28em;
+            margin-left: 0.14em;
+            color: var(--soft);
+        }
+
+        .when {
+            font-size: 14px;
+            color: var(--soft);
+            margin-top: 4px;
+        }
+
+        .note {
+            margin-top: 10px;
+            font-size: 15px;
+            line-height: 1.45;
+            color: var(--soft);
+            max-width: 23em;
+            text-wrap: pretty;
+        }
+
+        .loading .reading, .quiet .reading {
+            opacity: 0;
+        }
+
+        .quiet .reading .place {
+            pointer-events: none;
+        }
+
+        /* The name of whatever you tap in the sky */
+        .tag {
+            position: fixed;
+            pointer-events: none;
+            font-size: 13px;
+            line-height: 1.35;
+            color: var(--ink);
+            background: rgba(10, 14, 26, 0.72);
+            border: 1px solid rgba(233, 238, 246, 0.16);
+            border-radius: 8px;
+            padding: 6px 9px;
+            max-width: 15em;
+            opacity: 0;
+            transform: translate(-50%, calc(-100% - 14px));
+            transition: opacity 0.4s ease;
+            white-space: normal;
+        }
+
+        .tag.show {
+            opacity: 1;
+        }
+
+        .tag small {
+            display: block;
+            color: var(--soft);
+            font-size: 12px;
+        }
+
+        .moment {
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: calc(18px + env(safe-area-inset-bottom));
+            text-align: center;
+            font-size: 13px;
+            color: var(--soft);
+            pointer-events: none;
+            transition: opacity 1.2s ease;
+            opacity: 0.85;
+        }
+
+        .loading .moment, .quiet .moment {
+            opacity: 0;
+        }
+
+        /* Sheets: the place picker and tonight's details */
+        .sheet {
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            max-height: 88vh;
+            max-height: 88dvh;
+            background: var(--paper);
+            color: #2b3440;
+            border-radius: 18px 18px 0 0;
+            box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.4);
+            transform: translateY(105%);
+            transition: transform 0.35s ease;
+            display: flex;
+            flex-direction: column;
+            padding-bottom: env(safe-area-inset-bottom);
+            z-index: 5;
+            max-width: 640px;
+            margin: 0 auto;
+            -webkit-user-select: text;
+            user-select: text;
+        }
+
+        .sheet.open {
+            transform: none;
+        }
+
+        .sheet-head {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 16px 18px 10px;
+        }
+
+        .sheet-head h2 {
+            flex: 1;
+            font-family: 'Rug Pull', Georgia, serif;
+            font-weight: normal;
+            font-size: 24px;
+            color: #2b3440;
+        }
+
+        .close {
+            border: 0;
+            background: none;
+            font: inherit;
+            font-size: 15px;
+            color: #5b6878;
+            padding: 10px 4px 10px 12px;
+            cursor: pointer;
+        }
+
+        .sheet-body {
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            padding: 0 18px 22px;
+        }
+
+        .search-row {
+            display: flex;
+            gap: 8px;
+            padding: 0 18px 10px;
+        }
+
+        .search-row input {
+            flex: 1;
+            min-width: 0;
+            font: inherit;
+            font-size: 16px;
+            padding: 10px 12px;
+            border: 1px solid #c9d2dc;
+            border-radius: 10px;
+            background: #fff;
+            color: #2b3440;
+        }
+
+        .btn {
+            font: inherit;
+            font-size: 15px;
+            padding: 10px 14px;
+            border-radius: 10px;
+            border: 1px solid #c9d2dc;
+            background: #fff;
+            color: #2b3440;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .list button {
+            display: block;
+            width: 100%;
+            text-align: left;
+            font: inherit;
+            font-size: 16px;
+            color: #2b3440;
+            background: none;
+            border: 0;
+            border-bottom: 1px solid #e3e8ee;
+            padding: 12px 2px;
+            cursor: pointer;
+        }
+
+        .list button.current {
+            font-weight: bold;
+        }
+
+        .hint {
+            font-size: 13px;
+            color: #5b6878;
+            padding: 10px 2px;
+        }
+
+        h3 {
+            font-family: 'Rug Pull', Georgia, serif;
+            font-weight: normal;
+            font-size: 19px;
+            margin: 18px 0 8px;
+            color: #2b3440;
+        }
+
+        h3:first-child {
+            margin-top: 2px;
+        }
+
+        .facts {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 7px 16px;
+            font-size: 15px;
+        }
+
+        .facts dt {
+            color: #5b6878;
+        }
+
+        .facts dd {
+            text-align: right;
+        }
+
+        .rows {
+            list-style: none;
+            font-size: 15px;
+            line-height: 1.45;
+        }
+
+        .rows li {
+            padding: 6px 0;
+            border-bottom: 1px solid #e8ecf1;
+        }
+
+        .rows li:last-child {
+            border-bottom: 0;
+        }
+
+        .rows b {
+            font-weight: normal;
+            color: #2b3440;
+        }
+
+        .rows em {
+            font-style: normal;
+            color: #5b6878;
+        }
+
+        .plain {
+            font-size: 15px;
+            line-height: 1.5;
+            margin-bottom: 6px;
+        }
+
+        .chart {
+            width: 100%;
+            height: 132px;
+            display: block;
+            margin: 2px 0 4px;
+        }
+
+        .key {
+            font-size: 12px;
+            color: #5b6878;
+            margin-bottom: 4px;
+            line-height: 1.5;
+        }
+
+        .key span {
+            display: inline-block;
+            width: 14px;
+            height: 10px;
+            vertical-align: -1px;
+            margin: 0 4px 0 0;
+            border-radius: 2px;
+        }
+
+        .toggles {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-top: 6px;
+        }
+
+        .btn.on {
+            background: #2b3440;
+            color: #f6f8fa;
+            border-color: #2b3440;
+        }
+
+        .about {
+            font-size: 13px;
+            line-height: 1.5;
+            color: #5b6878;
+            margin: 18px 0 8px;
+        }
+
+        .about a {
+            color: inherit;
+        }
+
+        .scrim {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.25);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.35s ease;
+            z-index: 4;
+        }
+
+        .scrim.open {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .sheet, .scrim, .reading, .moment { transition: none; }
+        }
+    </style>
+</head>
+<body class="loading">
+    <canvas id="sky" aria-label="Tonight's sky"></canvas>
+
+    <div class="reading" id="reading">
+        <button class="place" id="placeBtn" aria-label="Change place">Night</button>
+        <div><div class="count" id="count" role="button" tabindex="0" aria-live="polite"></div></div>
+        <div class="when" id="when"></div>
+        <p class="note" id="note"></p>
+    </div>
+    <div class="moment" id="moment"></div>
+    <div class="tag" id="tag"></div>
+
+    <div class="scrim" id="scrim"></div>
+
+    <section class="sheet" id="placeSheet" aria-label="Choose a place">
+        <div class="sheet-head">
+            <h2>Where</h2>
+            <button class="close" data-close>Done</button>
+        </div>
+        <form class="search-row" id="findForm" autocomplete="off">
+            <input id="findBox" type="search" placeholder="Search for a town" aria-label="Search for a town" enterkeyhint="search" spellcheck="false">
+            <button class="btn" id="useHere" type="button">Use my location</button>
+        </form>
+        <div class="sheet-body">
+            <div class="list" id="found"></div>
+        </div>
+    </section>
+
+    <section class="sheet" id="detailSheet" aria-label="Tonight">
+        <div class="sheet-head">
+            <h2 id="detailTitle">Tonight</h2>
+            <button class="close" data-close>Done</button>
+        </div>
+        <div class="sheet-body" id="detailBody">
+            <h3>Through the night</h3>
+            <canvas class="chart" id="chart" aria-label="How dark and how cloudy the sky is through tonight"></canvas>
+            <p class="key" id="chartKey"></p>
+            <dl class="facts" id="times"></dl>
+
+            <h3>Planets</h3>
+            <ul class="rows" id="planets"></ul>
+
+            <h3>Shooting stars</h3>
+            <ul class="rows" id="showers"></ul>
+
+            <h3>Your sky</h3>
+            <p class="plain" id="yourSky"></p>
+
+            <h3>Weather tonight</h3>
+            <p class="plain" id="weather"></p>
+
+            <h3>Settings</h3>
+            <div class="toggles">
+                <button class="btn" id="linesBtn" type="button">Constellations</button>
+                <button class="btn" id="unitsBtn" type="button">°F</button>
+                <button class="btn" id="quietBtn" type="button">Hide the words</button>
+                <button class="btn" id="awakeBtn" type="button">Keep screen on</button>
+            </div>
+
+            <p class="about" id="about"></p>
+        </div>
+    </section>
+
+<script src="sky-data.js"></script>
+<script>
+'use strict';
+
+// ---------------------------------------------------------------------------
+// Where. The Rogue Valley until you pick somewhere else; any place on Earth works.
+// ---------------------------------------------------------------------------
+
+const DEFAULT_PLACE = { lat: 42.26, lon: -122.81, name: 'the Rogue Valley', label: 'The Rogue Valley', tz: 'America/Los_Angeles' };
+const KEY = 'night-';
+const store = {
+    get(k, fallback) { try { const v = JSON.parse(localStorage.getItem(KEY + k)); return v === null ? fallback : v; } catch (e) { return fallback; } },
+    set(k, v) { try { localStorage.setItem(KEY + k, JSON.stringify(v)); } catch (e) {} }
+};
+
+function placeFromHash() {
+    const m = location.hash.match(/^#(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+    if (!m) return null;
+    const lat = +m[1], lon = +m[2];
+    if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+    return { lat, lon, name: null, label: lat.toFixed(2) + ', ' + lon.toFixed(2) };
+}
+
+function savedPlace() {
+    const p = store.get('place', null);
+    return p && isFinite(p.lat) && isFinite(p.lon) ? p : null;
+}
+
+// ?t=2026-12-16T02:00 shows another moment (for checking how it looks); ?meteors=many calls up shooting stars
+const params = new URLSearchParams(location.search);
+const FIXED_TIME = (() => { const t = params.get('t'); const d = t ? new Date(t) : null; return d && !isNaN(d) ? d : null; })();
+const startedAt = Date.now();
+const getNow = () => FIXED_TIME ? new Date(FIXED_TIME.valueOf() + (Date.now() - startedAt)) : new Date();
+
+// ---------------------------------------------------------------------------
+// Sky math, all on the phone. Sun after the formulas SunCalc popularised, the moon from the main
+// terms of Meeus's lunar theory, planets from JPL's approximate orbital elements, stars precessed
+// from J2000 to tonight.
+// ---------------------------------------------------------------------------
+
+const PI = Math.PI, RAD = PI / 180, DAY = 86400000, HOUR = 3600000;
+const J1970 = 2440588, J2000 = 2451545;
+const { sin, cos, tan, asin, acos, atan2, sqrt, abs, min, max, round, floor, log10, pow, hypot } = Math;
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+const lerp = (a, b, k) => a + (b - a) * k;
+
+const toDays = date => date.valueOf() / DAY - 0.5 + J1970 - J2000;
+const obliquity = d => RAD * (23.4393 - 3.563e-7 * d);
+const raOf = (l, b, e) => atan2(sin(l) * cos(e) - tan(b) * sin(e), cos(l));
+const decOf = (l, b, e) => asin(sin(b) * cos(e) + cos(b) * sin(e) * sin(l));
+const sidereal = d => RAD * (280.46061837 + 360.98564736629 * d); // Greenwich mean sidereal time
+
+function sunCoords(d) {
+    const M = RAD * (357.5291 + 0.98560028 * d);
+    const C = RAD * (1.9148 * sin(M) + 0.02 * sin(2 * M) + 0.0003 * sin(3 * M));
+    const L0 = RAD * (280.46646 + 0.98564736 * d);
+    const omega = RAD * (125.04 - 0.052954 * d);
+    const L = L0 + C - RAD * (0.00569 + 0.00478 * sin(omega));
+    const e = obliquity(d);
+    return { ra: raOf(L, 0, e), dec: decOf(L, 0, e), L };
+}
+
+function moonCoords(d) {
+    const T = d / 36525;
+    const Lp = RAD * (218.3164477 + 481267.88123421 * T);
+    const D = RAD * (297.8501921 + 445267.1114034 * T);
+    const M = RAD * (357.5291092 + 35999.0502909 * T);
+    const Mp = RAD * (134.9633964 + 477198.8675055 * T);
+    const F = RAD * (93.2720950 + 483202.0175233 * T);
+    const l = Lp + RAD * (6.288774 * sin(Mp) + 1.274027 * sin(2 * D - Mp) + 0.658314 * sin(2 * D) + 0.213618 * sin(2 * Mp)
+        - 0.185116 * sin(M) - 0.114332 * sin(2 * F) + 0.058793 * sin(2 * D - 2 * Mp) + 0.057066 * sin(2 * D - M - Mp)
+        + 0.053322 * sin(2 * D + Mp) + 0.045758 * sin(2 * D - M) - 0.040923 * sin(M - Mp) - 0.034720 * sin(D) - 0.030383 * sin(M + Mp));
+    const b = RAD * (5.128122 * sin(F) + 0.280602 * sin(Mp + F) + 0.277693 * sin(Mp - F) + 0.173237 * sin(2 * D - F)
+        + 0.055413 * sin(2 * D - Mp + F) + 0.046271 * sin(2 * D - Mp - F));
+    const dist = 385000.56 - 20905.355 * cos(Mp) - 3699.111 * cos(2 * D - Mp) - 2955.968 * cos(2 * D) - 569.925 * cos(2 * Mp);
+    const e = obliquity(d);
+    return { ra: raOf(l, b, e), dec: decOf(l, b, e), dist };
+}
+
+// East, north, up (a unit vector) for something at ra, dec seen from lat, lon
+function enu(ra, dec, d, lat, lon) {
+    const H = sidereal(d) + lon * RAD - ra, phi = lat * RAD;
+    const cd = cos(dec), sd = sin(dec), cH = cos(H);
+    return [-cd * sin(H), sd * cos(phi) - cd * cH * sin(phi), sd * sin(phi) + cd * cH * cos(phi)];
+}
+const altOf = v => asin(clamp(v[2], -1, 1)) / RAD;
+const azOf = v => (atan2(v[0], v[1]) / RAD + 360) % 360;
+
+function sunAltitude(date, lat, lon) {
+    const d = toDays(date), c = sunCoords(d);
+    return altOf(enu(c.ra, c.dec, d, lat, lon));
+}
+
+function sunVector(date, lat, lon) {
+    const d = toDays(date), c = sunCoords(d);
+    return enu(c.ra, c.dec, d, lat, lon);
+}
+
+// The moon as seen from the ground, not the centre of the Earth (it sits up to a degree lower)
+function moonVector(date, lat, lon) {
+    const d = toDays(date), c = moonCoords(d);
+    const v = enu(c.ra, c.dec, d, lat, lon);
+    const alt = asin(clamp(v[2], -1, 1));
+    const par = asin(6378.14 / c.dist) * cos(alt);
+    const na = alt - par, h = hypot(v[0], v[1]) || 1e-9;
+    return [v[0] / h * cos(na), v[1] / h * cos(na), sin(na)];
+}
+const moonAltitude = (date, lat, lon) => altOf(moonVector(date, lat, lon));
+
+// phase: 0 new, 0.25 first quarter, 0.5 full, 0.75 last quarter. fraction: share of the face lit. angle: sun-earth-moon phase angle, degrees
+function moonIllumination(date) {
+    const d = toDays(date), s = sunCoords(d), m = moonCoords(d), sdist = 149598000;
+    const phi = acos(sin(s.dec) * sin(m.dec) + cos(s.dec) * cos(m.dec) * cos(s.ra - m.ra));
+    const inc = atan2(sdist * sin(phi), m.dist - sdist * cos(phi));
+    const angle = atan2(cos(s.dec) * sin(s.ra - m.ra), sin(s.dec) * cos(m.dec) - cos(s.dec) * sin(m.dec) * cos(s.ra - m.ra));
+    return { fraction: (1 + cos(inc)) / 2, phase: 0.5 + 0.5 * inc * (angle < 0 ? -1 : 1) / PI, angle: inc / RAD };
+}
+
+// The sun's longitude on the J2000 frame, the one meteor shower calendars use (the frame of date
+// drifts about 0.014 degrees a year, which would put peaks hours late)
+function sunLongitude(date) {
+    const d = toDays(date);
+    const L = sunCoords(d).L / RAD - 0.013969 * d / 365.25;
+    return ((L % 360) + 360) % 360;
+}
+
+// Times between start and end when fn(t) crosses level, found by stepping then halving
+function crossings(fn, start, end, level, stepMin = 10) {
+    const out = [];
+    const step = stepMin * 60000;
+    let t0 = start.valueOf(), v0 = fn(new Date(t0)) - level;
+    for (let t1 = t0 + step; t1 <= end.valueOf() + 1; t1 += step) {
+        const v1 = fn(new Date(t1)) - level;
+        if ((v0 < 0) !== (v1 < 0)) {
+            let a = t0, b = t1, va = v0;
+            for (let i = 0; i < 20; i++) {
+                const m = (a + b) / 2, vm = fn(new Date(m)) - level;
+                if ((vm < 0) === (va < 0)) { a = m; va = vm; } else { b = m; }
+            }
+            out.push({ t: new Date((a + b) / 2), rising: v1 > v0 });
+        }
+        t0 = t1; v0 = v1;
+    }
+    return out;
+}
+
+function nextPhase(after, target) {
+    const off = t => (((moonIllumination(t).phase - target) % 1) + 1.5) % 1 - 0.5;
+    const step = 3 * HOUR;
+    let t0 = after.valueOf() + 60000, v0 = off(new Date(t0));
+    for (let i = 0; i < 8 * 31; i++) {
+        const t1 = t0 + step, v1 = off(new Date(t1));
+        if (v0 < 0 && v1 >= 0 && v1 - v0 < 0.5) {
+            let a = t0, b = t1;
+            for (let k = 0; k < 18; k++) { const m = (a + b) / 2; if (off(new Date(m)) < 0) a = m; else b = m; }
+            return new Date((a + b) / 2);
+        }
+        t0 = t1; v0 = v1;
+    }
+    return null;
+}
+
+// When the sun's longitude next reaches target degrees
+function whenSunAt(after, target) {
+    let t0 = after.valueOf(), l0 = sunLongitude(new Date(t0));
+    for (let i = 0; i < 380; i++) {
+        const t1 = t0 + DAY, l1 = sunLongitude(new Date(t1));
+        const need = ((target - l0) + 360) % 360, delta = ((l1 - l0) + 360) % 360;
+        if (need <= delta) {
+            let a = t0, b = t1;
+            for (let k = 0; k < 22; k++) {
+                const m = (a + b) / 2;
+                if ((((sunLongitude(new Date(m)) - l0) + 360) % 360) < need) a = m; else b = m;
+            }
+            return new Date((a + b) / 2);
+        }
+        t0 = t1; l0 = l1;
+    }
+    return null;
+}
+
+function phaseName(p) {
+    const near = (x, c) => abs(((x - c + 1.5) % 1) - 0.5) < 0.0175;
+    if (near(p, 0)) return 'new moon';
+    if (near(p, 0.25)) return 'first quarter moon';
+    if (near(p, 0.5)) return 'full moon';
+    if (near(p, 0.75)) return 'last quarter moon';
+    if (p < 0.25) return 'waxing crescent';
+    if (p < 0.5) return 'waxing gibbous moon';
+    if (p < 0.75) return 'waning gibbous moon';
+    return 'waning crescent';
+}
+
+// Planets: JPL's "Approximate positions of the planets" (good for 1800-2050) to a fraction of a degree
+const ELEMENTS = {
+    Mercury: [0.38709927, 0.20563593, 7.00497902, 252.25032350, 77.45779628, 48.33076593, 0.00000037, 0.00001906, -0.00594749, 149472.67411175, 0.16047689, -0.12534081],
+    Venus:   [0.72333566, 0.00677672, 3.39467605, 181.97909950, 131.60246718, 76.67984255, 0.00000390, -0.00004107, -0.00078890, 58517.81538729, 0.00268329, -0.27769418],
+    Earth:   [1.00000261, 0.01671123, -0.00001531, 100.46457166, 102.93768193, 0.0, 0.00000562, -0.00004392, -0.01294668, 35999.37244981, 0.32327364, 0.0],
+    Mars:    [1.52371034, 0.09339410, 1.84969142, -4.55343205, -23.94362959, 49.55953891, 0.00001847, 0.00007882, -0.00813131, 19140.30268499, 0.44441088, -0.29257343],
+    Jupiter: [5.20288700, 0.04838624, 1.30439695, 34.39644051, 14.72847983, 100.47390909, -0.00011607, -0.00013253, -0.00183714, 3034.74612775, 0.21252668, 0.20469106],
+    Saturn:  [9.53667594, 0.05386179, 2.48599187, 49.95424423, 92.59887831, 113.66242448, -0.00125060, -0.00050991, 0.00193609, 1222.49362201, -0.41897216, -0.28867794]
+};
+const PLANETS = ['Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn'];
+const PLANET_LOOK = {
+    Mercury: { rgb: [236, 214, 200] }, Venus: { rgb: [255, 250, 232] }, Mars: { rgb: [255, 164, 120] },
+    Jupiter: { rgb: [255, 240, 214] }, Saturn: { rgb: [250, 226, 170] }
+};
+
+function helio(name, T) {
+    const k = ELEMENTS[name];
+    const a = k[0] + k[6] * T, e = k[1] + k[7] * T, I = (k[2] + k[8] * T) * RAD;
+    const L = k[3] + k[9] * T, wbar = k[4] + k[10] * T, node = k[5] + k[11] * T;
+    const w = (wbar - node) * RAD, O = node * RAD;
+    const M = ((((L - wbar) % 360) + 540) % 360 - 180) * RAD;
+    let E = M + e * sin(M);
+    for (let i = 0; i < 8; i++) E -= (E - e * sin(E) - M) / (1 - e * cos(E));
+    const xp = a * (cos(E) - e), yp = a * sqrt(1 - e * e) * sin(E);
+    return [
+        (cos(w) * cos(O) - sin(w) * sin(O) * cos(I)) * xp + (-sin(w) * cos(O) - cos(w) * sin(O) * cos(I)) * yp,
+        (cos(w) * sin(O) + sin(w) * cos(O) * cos(I)) * xp + (-sin(w) * sin(O) + cos(w) * cos(O) * cos(I)) * yp,
+        (sin(w) * sin(I)) * xp + (cos(w) * sin(I)) * yp
+    ];
+}
+
+const MAG_FORMULA = {
+    Mercury: (rd, i) => -0.42 + rd + 0.038 * i - 0.000273 * i * i + 2e-6 * i * i * i,
+    Venus: (rd, i) => -4.40 + rd + 0.0009 * i + 0.000239 * i * i - 6.5e-7 * i * i * i,
+    Mars: (rd, i) => -1.52 + rd + 0.016 * i,
+    Jupiter: (rd, i) => -9.40 + rd + 0.005 * i,
+    Saturn: (rd, i) => -8.88 + rd + 0.044 * i
+};
+
+function planetVector(name, date, lat, lon) {
+    const d = toDays(date), T = d / 36525;
+    const p = helio(name, T), e = helio('Earth', T);
+    const pr = RAD * 1.3969713 * T;
+    let x = p[0] - e[0], y = p[1] - e[1];
+    const z = p[2] - e[2];
+    [x, y] = [x * cos(pr) - y * sin(pr), x * sin(pr) + y * cos(pr)];
+    const l = atan2(y, x), b = atan2(z, hypot(x, y));
+    const ob = obliquity(d);
+    const v = enu(raOf(l, b, ob), decOf(l, b, ob), d, lat, lon);
+    const r = hypot(...p), delta = hypot(x, y, z), R = hypot(...e);
+    const i = acos(clamp((r * r + delta * delta - R * R) / (2 * r * delta), -1, 1)) / RAD;
+    return { v, mag: MAG_FORMULA[name](5 * log10(r * delta), i) };
+}
+
+const COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+const compass = az => COMPASS[round(az / 45) % 8];
+const COMPASS16 = ['north', 'north-northeast', 'northeast', 'east-northeast', 'east', 'east-southeast', 'southeast', 'south-southeast',
+    'south', 'south-southwest', 'southwest', 'west-southwest', 'west', 'west-northwest', 'northwest', 'north-northwest'];
+
+// ---------------------------------------------------------------------------
+// The catalogue: stars, the Milky Way and the constellation lines, turned from J2000 to this year
+// ---------------------------------------------------------------------------
+
+function precessor(T) {
+    const as = RAD / 3600;
+    const zeta = (2306.2181 * T + 0.30188 * T * T) * as, z = (2306.2181 * T + 1.09468 * T * T) * as, th = (2004.3109 * T - 0.42665 * T * T) * as;
+    const ct = cos(th), st = sin(th);
+    return (ra, dec) => {
+        const a = ra + zeta, cd = cos(dec), sd = sin(dec);
+        const A = cd * sin(a), B = ct * cd * cos(a) - st * sd, C = st * cd * cos(a) + ct * sd;
+        return [atan2(A, B) + z, asin(clamp(C, -1, 1))];
+    };
+}
+
+const NSTAR = STARS.length / 5;
+const star = { ra: new Float64Array(NSTAR), sd: new Float64Array(NSTAR), cd: new Float64Array(NSTAR), mag: new Float32Array(NSTAR), bv: new Float32Array(NSTAR), con: new Int8Array(NSTAR) };
+const NMW = MILKY_WAY.length / 3;
+const mw = { ra: new Float64Array(NMW), sd: new Float64Array(NMW), cd: new Float64Array(NMW), lv: new Uint8Array(NMW) };
+let constLines = [];
+(function prepareCatalogue() {
+    const T = (toDays(new Date()) ) / 36525;
+    const P = precessor(T);
+    for (let i = 0; i < NSTAR; i++) {
+        const [ra, dec] = P(STARS[i * 5] / 100 * RAD, STARS[i * 5 + 1] / 100 * RAD);
+        star.ra[i] = ra; star.sd[i] = sin(dec); star.cd[i] = cos(dec);
+        star.mag[i] = STARS[i * 5 + 2] / 100; star.bv[i] = STARS[i * 5 + 3] / 100; star.con[i] = STARS[i * 5 + 4];
+    }
+    for (let i = 0; i < NMW; i++) {
+        const [ra, dec] = P(MILKY_WAY[i * 3] / 10 * RAD, MILKY_WAY[i * 3 + 1] / 10 * RAD);
+        mw.ra[i] = ra; mw.sd[i] = sin(dec); mw.cd[i] = cos(dec); mw.lv[i] = MILKY_WAY[i * 3 + 2];
+    }
+    constLines = CONST_LINES.map(line => {
+        const pts = [];
+        for (let k = 1; k < line.length; k += 2) pts.push(P(line[k] * RAD, line[k + 1] * RAD));
+        return { con: line[0], pts };
+    });
+})();
+
+// Stars fade toward the horizon through more air
+function airmass(altDeg) {
+    const s = sin(max(altDeg, 0.5) * RAD);
+    return 1 / (s + 0.025 * Math.exp(-11 * s));
+}
+const extinction = altDeg => 0.28 * (airmass(altDeg) - 1);
+
+// ---------------------------------------------------------------------------
+// How bright the sky is. Everything is in units of a dark natural sky (about 22 magnitudes per
+// square arcsecond overhead), so the pieces add up: twilight, moonlight and the glow of towns.
+// ---------------------------------------------------------------------------
+
+const NATURAL_SQM = 22.0;
+
+function twilightGlow(sunAlt) {
+    if (sunAlt <= -18) return 0;
+    const x = min(sunAlt, 2) + 18;
+    return pow(10, 0.02 * x * x + 0.03 * x) - 1;
+}
+
+// After Krisciunas and Schaefer: the moon's brightness falls off fast away from full
+function moonGlow(moonAlt, phaseAngle) {
+    if (moonAlt <= -1.5) return 0;
+    const i = abs(phaseAngle);
+    const dim = pow(10, -0.4 * (0.026 * i + 4e-9 * pow(i, 4)));
+    const up = clamp((moonAlt + 1.5) / 6, 0, 1) * (0.35 + 0.65 * sqrt(sin(max(0, moonAlt) * RAD)));
+    return 25 * dim * up;
+}
+
+const sqmOf = ratio => NATURAL_SQM - 2.5 * log10(1 + ratio);
+// The faintest star you'd see overhead with dark-adapted eyes
+const nelmOf = sqm => 7.93 - 5 * log10(pow(10, 4.316 - sqm / 5) + 1);
+
+const BORTLE = [
+    [21.99, 1, 'an excellent dark sky, as dark as Earth gets'],
+    [21.89, 2, 'a truly dark sky'],
+    [21.69, 3, 'a rural sky'],
+    [20.49, 4, 'a rural sky with towns on the horizon'],
+    [19.50, 5, 'a suburban sky'],
+    [18.94, 6, 'a bright suburban sky'],
+    [18.38, 7, 'a sky between suburb and city'],
+    [17.80, 8, 'a city sky'],
+    [-99, 9, 'an inner-city sky']
+];
+const bortleOf = sqm => BORTLE.find(b => sqm >= b[0]);
+
+// Stars above the horizon you could see with the faintest-visible magnitude nelm at time d
+function starCount(d, lat, lon, nelm) {
+    const theta = sidereal(d) + lon * RAD, phi = lat * RAD, sp = sin(phi), cp = cos(phi);
+    const limit = min(nelm, 6.0);
+    let n = 0;
+    for (let i = 0; i < NSTAR; i++) {
+        const m = star.mag[i];
+        if (m > limit) break; // brightest first
+        const u = star.sd[i] * sp + star.cd[i] * cos(theta - star.ra[i]) * cp;
+        if (u < 0.05) continue;
+        if (m + extinction(asin(u) / RAD) <= limit) n++;
+    }
+    // the catalogue stops near magnitude 6; past that the count roughly doubles every 0.6 magnitudes
+    return n * pow(10, 0.5 * max(0, nelm - 6));
+}
+
+// ---------------------------------------------------------------------------
+// Town lights. lights.png is NASA's Black Marble night-lights picture (2012), averaged onto a
+// tenth-of-a-degree grid. Light from each cell spreads across the sky with distance (Walker's law,
+// roughly the 2.5 power), which gives the glow overhead and the domes on the horizon.
+// ---------------------------------------------------------------------------
+
+const LIGHTS = { step: 0.1, lat1: 75, lat0: -60, cols: 3600, rows: 1350 };
+const GLOW_SCALE = 11; // turns the summed light into sky brightness; set so cities and dark sites land where light-pollution maps put them
+let lightsImage = null;
+
+function loadLightsImage() {
+    if (!lightsImage) {
+        lightsImage = fetch('lights.png').then(r => { if (!r.ok) throw new Error('lights ' + r.status); return r.blob(); })
+            .then(b => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }))
+            .catch(e => { lightsImage = null; throw e; });
+    }
+    return lightsImage;
+}
+
+async function townGlow(place) {
+    const key = 'glow-' + place.lat.toFixed(2) + ',' + place.lon.toFixed(2);
+    const cached = store.get(key, null);
+    if (cached && cached.v === 2) return cached;
+    const L = LIGHTS;
+    const out = { v: 2, zenith: 0, domes: new Array(16).fill(0) };
+    if (place.lat > L.lat1 - 2 || place.lat < L.lat0 + 2) { store.set(key, out); return out; }
+    const img = await loadLightsImage();
+    const R = 21;
+    const r0 = floor((L.lat1 - place.lat) / L.step), c0 = floor((place.lon + 180) / L.step);
+    const cs = max(cos(place.lat * RAD), 0.2), span = Math.ceil(R / cs) + 1;
+    const y0 = clamp(r0 - R, 0, L.rows - 1), y1 = clamp(r0 + R, 0, L.rows - 1);
+    const w = 2 * span + 1, h = y1 - y0 + 1;
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    // the window may wrap round the date line
+    for (const shift of [-L.cols, 0, L.cols]) g.drawImage(img, -(c0 - span) + shift, -y0);
+    const px = g.getImageData(0, 0, w, h).data;
+    for (let yy = 0; yy < h; yy++) {
+        const clat = L.lat1 - (y0 + yy + 0.5) * L.step;
+        const area = 11.12 * 11.12 * cos(clat * RAD);
+        const dy = (clat - place.lat) * 111.2;
+        for (let xx = 0; xx < w; xx++) {
+            const b = px[(yy * w + xx) * 4];
+            if (!b) continue;
+            const clon = -180 + (c0 - span + xx + 0.5) * L.step;
+            const dx = ((clon - place.lon + 540) % 360 - 180) * 111.2 * cos(place.lat * RAD);
+            const dist = hypot(dx, dy);
+            if (dist > 220) continue;
+            const rad = pow(b / 255, 2.5);
+            const k = pow(max(dist, 4) + 1, -2.5) * Math.exp(-dist / 120) * area * rad;
+            out.zenith += k;
+            if (dist > 8) out.domes[round((atan2(dx, dy) / RAD + 360) % 360 / 22.5) % 16] += k;
+        }
+    }
+    out.zenith *= GLOW_SCALE;
+    out.domes = out.domes.map(x => +(x * GLOW_SCALE).toFixed(4));
+    store.set(key, out);
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Clouds, from Open-Meteo's free forecast (no key). High thin cloud counts for less than low cloud.
+// ---------------------------------------------------------------------------
+
+async function loadWeather(place) {
+    const key = 'wx-' + place.lat.toFixed(2) + ',' + place.lon.toFixed(2);
+    const cached = store.get(key, null);
+    if (cached && Date.now() - cached.at < 45 * 60000) return cached;
+    const q = 'latitude=' + place.lat.toFixed(3) + '&longitude=' + place.lon.toFixed(3);
+    try {
+        const res = await fetch('https://api.open-meteo.com/v1/forecast?' + q +
+            '&hourly=cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,temperature_2m,wind_speed_10m,wind_direction_10m' +
+            '&timezone=auto&timeformat=unixtime&past_days=1&forecast_days=3&temperature_unit=fahrenheit&wind_speed_unit=mph');
+        if (!res.ok) throw new Error('weather ' + res.status);
+        const j = await res.json();
+        const h = j.hourly;
+        const w = {
+            at: Date.now(), tz: j.timezone,
+            t: h.time.map(x => x * 1000),
+            cloud: h.time.map((_, i) => clamp(max(h.cloud_cover_low[i] || 0, h.cloud_cover_mid[i] || 0, (h.cloud_cover_high[i] || 0) * 0.55, (h.cloud_cover[i] || 0) * 0.75) / 100, 0, 1)),
+            temp: h.temperature_2m, wind: h.wind_speed_10m, windDir: h.wind_direction_10m
+        };
+        store.set(key, w);
+        return w;
+    } catch (e) {
+        if (cached) return { ...cached, stale: true };
+        throw e;
+    }
+}
+
+function hourly(w, arr, t) {
+    if (!w || !w.t.length) return null;
+    const ts = t.valueOf();
+    if (ts < w.t[0] || ts > w.t[w.t.length - 1]) return null;
+    let i = 0;
+    while (i < w.t.length - 2 && w.t[i + 1] < ts) i++;
+    const k = clamp((ts - w.t[i]) / (w.t[i + 1] - w.t[i]), 0, 1);
+    const a = arr[i], b = arr[i + 1];
+    return a == null || b == null ? (a ?? b) : lerp(a, b, k);
+}
+
+// ---------------------------------------------------------------------------
+// Meteor showers: the major ones from the International Meteor Organization's calendar. Peaks and
+// activity by the sun's longitude, so they work any year. Radiants are where they seem to come from.
+// ---------------------------------------------------------------------------
+
+const SHOWERS = [
+    { name: 'Quadrantids', peak: 283.15, from: 276, to: 292, zhr: 80, rise: 1.8, fall: 1.8, ra: 230, dec: 49, speed: 41, r: 2.1 },
+    { name: 'Lyrids', peak: 32.32, from: 24, to: 40, zhr: 18, rise: 0.6, fall: 0.6, ra: 271, dec: 34, speed: 49, r: 2.1 },
+    { name: 'Eta Aquariids', peak: 45.5, from: 29, to: 67, zhr: 50, rise: 0.08, fall: 0.08, ra: 338, dec: -1, speed: 66, r: 2.4 },
+    { name: 'Southern Delta Aquariids', peak: 127, from: 110, to: 150, zhr: 25, rise: 0.09, fall: 0.09, ra: 340, dec: -16, speed: 41, r: 2.5 },
+    { name: 'Alpha Capricornids', peak: 127, from: 100, to: 142, zhr: 5, rise: 0.05, fall: 0.05, ra: 306, dec: -9, speed: 23, r: 2.5 },
+    { name: 'Perseids', peak: 140.0, from: 115, to: 152, zhr: 100, rise: 0.20, fall: 0.40, ra: 48, dec: 58, speed: 59, r: 2.2 },
+    { name: 'Draconids', peak: 195.4, from: 193, to: 198, zhr: 10, rise: 1.0, fall: 1.0, ra: 262, dec: 54, speed: 20, r: 2.6 },
+    { name: 'Orionids', peak: 208, from: 189, to: 225, zhr: 20, rise: 0.12, fall: 0.12, ra: 95, dec: 16, speed: 66, r: 2.5 },
+    { name: 'Southern Taurids', peak: 197, from: 167, to: 238, zhr: 5, rise: 0.03, fall: 0.03, ra: 32, dec: 9, speed: 27, r: 2.3 },
+    { name: 'Northern Taurids', peak: 230, from: 207, to: 258, zhr: 5, rise: 0.03, fall: 0.03, ra: 58, dec: 22, speed: 29, r: 2.3 },
+    { name: 'Leonids', peak: 235.27, from: 223, to: 248, zhr: 15, rise: 0.4, fall: 0.4, ra: 152, dec: 22, speed: 71, r: 2.5 },
+    { name: 'Geminids', peak: 262.2, from: 252, to: 268, zhr: 150, rise: 0.39, fall: 0.5, ra: 112, dec: 33, speed: 35, r: 2.6 },
+    { name: 'Ursids', peak: 270.7, from: 265, to: 274, zhr: 10, rise: 0.6, fall: 0.9, ra: 217, dec: 76, speed: 33, r: 3.0 }
+];
+const SPORADIC_HR = 6;
+
+const lonGap = (a, b) => ((a - b + 540) % 360) - 180; // a - b, in -180..180
+function showerZHR(s, lam) {
+    const inFrom = lonGap(lam, s.from), inTo = lonGap(s.to, lam);
+    if (inFrom < 0 || inTo < 0) return 0;
+    const g = lonGap(lam, s.peak);
+    return s.zhr * pow(10, -(g < 0 ? s.rise : s.fall) * abs(g));
+}
+
+// How many an hour you'd see: fewer when the radiant is low, the sky is bright or it's cloudy
+function showerRate(s, zhr, radiantAlt, nelm, clear) {
+    if (radiantAlt <= 0 || zhr <= 0) return 0;
+    return zhr * sin(radiantAlt * RAD) * pow(s.r, min(nelm, 6.5) - 6.5) * clear;
+}
+
+function radiantVector(s, date, lat, lon) {
+    return enu(s.ra * RAD, s.dec * RAD, toDays(date), lat, lon);
+}
+
+// ---------------------------------------------------------------------------
+// Time on the place's own clock
+// ---------------------------------------------------------------------------
+
+let ZONE;
+const zoneFormats = {};
+function fmt(opts) {
+    const key = (ZONE || '') + JSON.stringify(opts);
+    return zoneFormats[key] || (zoneFormats[key] = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, ...opts }));
+}
+function useZone(tz) {
+    ZONE = undefined;
+    if (!tz) return;
+    try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); ZONE = tz; } catch (e) {}
+}
+const clock = d => fmt({ hour: 'numeric', minute: '2-digit' }).format(d).replace(' AM', ' am').replace(' PM', ' pm')
+    .replace(/^12:00 am$/, 'midnight');
+const hourLabel = d => fmt({ hour: 'numeric' }).format(d).replace(' AM', 'a').replace(' PM', 'p');
+const dateLabel = d => fmt({ month: 'short', day: 'numeric' }).format(d);
+const weekday = d => fmt({ weekday: 'long' }).format(d);
+const localHour = d => +fmt({ hour: 'numeric', hourCycle: 'h23' }).format(d) % 24;
+const roundTo = (d, mins) => new Date(round(d.valueOf() / (mins * 60000)) * mins * 60000);
+
+// ---------------------------------------------------------------------------
+// Tonight: from sunset to sunrise, every ten minutes
+// ---------------------------------------------------------------------------
+
+function nightWindow(now, place) {
+    const alt = t => sunAltitude(t, place.lat, place.lon);
+    const from = new Date(now.valueOf() - 20 * HOUR), to = new Date(now.valueOf() + 40 * HOUR);
+    const c = crossings(alt, from, to, -0.833, 10);
+    for (const s of c.filter(x => !x.rising)) {
+        const r = c.find(x => x.rising && x.t > s.t);
+        if (r && r.t > now) return { start: s.t, end: r.t };
+        if (!r) return { start: s.t, end: new Date(s.t.valueOf() + 16 * HOUR) };
+    }
+    if (alt(now) < -0.833) return { start: new Date(now.valueOf() - 2 * HOUR), end: new Date(now.valueOf() + 22 * HOUR), polar: 'night' };
+    return { start: now, end: new Date(now.valueOf() + 24 * HOUR), polar: 'day' };
+}
+
+function conditions(t, ctx) {
+    const { place, glow, wx } = ctx;
+    const sun = sunAltitude(t, place.lat, place.lon);
+    const mv = moonVector(t, place.lat, place.lon), moonAlt = altOf(mv);
+    const ill = moonIllumination(t);
+    const tw = twilightGlow(sun), mo = moonGlow(moonAlt, ill.angle), lp = glow ? glow.zenith : 0;
+    const sqm = sqmOf(tw + mo + lp), nelm = nelmOf(sqm);
+    const cloud = hourly(wx, wx ? wx.cloud : null, t);
+    return { t, sun, moonAlt, mv, ill, tw, mo, lp, sqm, nelm, cloud };
+}
+
+function tonight(now, ctx) {
+    const { place } = ctx;
+    const win = nightWindow(now, place);
+    const step = 10 * 60000;
+    const samples = [];
+    for (let t = win.start.valueOf(); t <= win.end.valueOf(); t += step) {
+        const c = conditions(new Date(t), ctx);
+        c.count = c.sun < -4 ? starCount(toDays(c.t), place.lat, place.lon, c.nelm) : 0;
+        c.seen = c.count * (1 - (c.cloud ?? 0));
+        samples.push(c);
+    }
+    const ahead = samples.filter(s => s.t >= now - step);
+    const pool = ahead.length ? ahead : samples;
+    const best = pool.reduce((a, s) => s.seen > a.seen ? s : a, pool[0]);
+    const darkest = pool.reduce((a, s) => s.count > a.count ? s : a, pool[0]);
+    // The dark-sky stretch: sky as dark as it gets here with no moon or twilight
+    const isDark = s => s.sun < -17.5 && s.tw + s.mo < 0.4 * (1 + s.lp);
+    const runs = [];
+    let run = null;
+    for (const s of samples) {
+        if (isDark(s)) { if (!run) runs.push(run = { from: s, to: s }); else run.to = s; }
+        else run = null;
+    }
+    const sunAlt = t => sunAltitude(t, place.lat, place.lon);
+    const moonAlt = t => moonAltitude(t, place.lat, place.lon);
+    const span = [new Date(win.start.valueOf() - HOUR), new Date(win.end.valueOf() + HOUR)];
+    const astro = crossings(sunAlt, ...span, -18, 10);
+    const moonC = crossings(moonAlt, ...span, 0.125, 10);
+    return {
+        win, samples, best, darkest, runs,
+        dusk: (astro.find(x => !x.rising) || {}).t, dawn: (astro.filter(x => x.rising).pop() || {}).t,
+        moonrise: (moonC.find(x => x.rising) || {}).t, moonset: (moonC.find(x => !x.rising) || {}).t,
+        moonEvents: moonC
+    };
+}
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+
+const state = {
+    place: null, glow: null, wx: null, wxFailed: false, glowFailed: false,
+    night: null, live: null, view: store.get('view', null),
+    units: store.get('units', 'F'), lines: store.get('lines', false), quiet: store.get('quiet', false)
+};
+
+function ctxOf() { return { place: state.place, glow: state.glow, wx: state.wx }; }
+
+function setPlace(p, quiet) {
+    state.place = p;
+    useZone(p.tz);
+    state.glow = null; state.wx = null; state.wxFailed = false; state.glowFailed = false;
+    if (state.view == null) state.view = p.lat >= 0 ? 180 : 0;
+    compute();
+    if (!quiet) { renderText(); kick(); }
+    townGlow(p).then(g => { if (state.place === p) { state.glow = g; compute(); renderText(); kick(); } })
+        .catch(() => { if (state.place === p) { state.glowFailed = true; renderText(); } });
+    loadWeather(p).then(w => {
+        if (state.place !== p) return;
+        state.wx = w;
+        if (!p.tz && w.tz) { p.tz = w.tz; useZone(w.tz); if (p === savedPlace()) store.set('place', p); }
+        compute(); renderText(); kick();
+    }).catch(() => { if (state.place === p) { state.wxFailed = true; renderText(); } });
+}
+
+function compute() {
+    const now = getNow();
+    state.night = tonight(now, ctxOf());
+    state.live = conditions(now, ctxOf());
+    if (document.getElementById('detailSheet').classList.contains('open')) fillDetails();
+}
+
+// The sky on screen: the real sky once the sun is well down, otherwise tonight at its best
+function shownMoment() {
+    const live = state.live;
+    if (live && live.sun < -4) return { t: live.t, live: true };
+    const n = state.night;
+    return { t: n ? n.best.t : getNow(), live: false };
+}
+
+// ---------------------------------------------------------------------------
+// Words
+// ---------------------------------------------------------------------------
+
+function roundCount(n) {
+    if (n < 10) return round(n);
+    if (n < 100) return round(n / 5) * 5;
+    if (n < 1000) return round(n / 10) * 10;
+    return round(n / 100) * 100;
+}
+
+const placeTitle = p => p.label ? p.label.split(',')[0] : p.name ? p.name.replace(/^the /, 'The ') : 'Your location';
+
+function cloudWord(c) {
+    if (c < 0.12) return 'clear';
+    if (c < 0.35) return 'mostly clear';
+    if (c < 0.65) return 'partly cloudy';
+    if (c < 0.88) return 'mostly cloudy';
+    return 'overcast';
+}
+
+function darkSentence(n) {
+    const longest = n.runs.reduce((a, r) => !a || (r.to.t - r.from.t) > (a.to.t - a.from.t) ? r : a, null);
+    const now = getNow();
+    if (!longest) {
+        const deepest = n.samples.reduce((a, s) => s.sun < a.sun ? s : a, n.samples[0]);
+        if (deepest.sun > -17.5) return 'It never gets fully dark tonight; the deepest twilight comes around ' + clock(roundTo(deepest.t, 10)) + '.';
+        const ill = round(n.best.ill.fraction * 100);
+        return 'The moon is up through the dark hours, ' + ill + '% lit, so only the brighter stars show.';
+    }
+    const a = longest.from.t, b = longest.to.t;
+    const startsAtDusk = n.dusk && abs(a - n.dusk) < 20 * 60000, endsAtDawn = n.dawn && abs(b - n.dawn) < 20 * 60000;
+    const moonDownAll = n.samples.every(s => s.moonAlt < 0 || s.mo < 0.15);
+    const from = a <= now ? 'now' : clock(roundTo(a, 5));
+    const to = clock(roundTo(b, 5));
+    const city = n.best.lp > 3;
+    const moonInRun = n.samples.some(s => s.t >= a && s.t <= b && s.moonAlt > 0);
+    if (startsAtDusk && endsAtDawn) {
+        const lead = city ? (a <= now ? 'As dark as it gets here until ' + to : 'As dark as it gets here from ' + from + ' to ' + to) : (a <= now ? 'Fully dark until ' + to : 'Fully dark from ' + from + ' to ' + to);
+        if (city) return lead + (moonInRun ? '; the town glow outshines the moon.' : '.');
+        return lead + (moonDownAll ? ', with no moon in the way.' : ', with only a thin moon.');
+    }
+    if (!startsAtDusk && n.moonset && abs(a - n.moonset) < 40 * 60000) {
+        return a <= now ? 'The moon has set, so it stays fully dark until ' + to + '.' : 'The moon sets at ' + clock(roundTo(n.moonset, 5)) + ', then it\'s fully dark until ' + to + '.';
+    }
+    if (!endsAtDawn && n.moonrise && abs(b - n.moonrise) < 40 * 60000) {
+        return (a <= now ? 'Fully dark' : 'Fully dark from ' + from) + ' until the moon rises at ' + clock(roundTo(n.moonrise, 5)) + '.';
+    }
+    return (a <= now ? 'Fully dark until ' : 'Fully dark from ' + from + ' to ') + to + '.';
+}
+
+function cloudSentence(n) {
+    if (!state.wx) return state.wxFailed ? 'No cloud forecast just now, so this assumes a clear sky.' : '';
+    const dark = n.samples.filter(s => s.sun < -12 && s.cloud != null && s.t >= getNow() - 600000);
+    if (!dark.length) return '';
+    const mean = dark.reduce((a, s) => a + s.cloud, 0) / dark.length;
+    const half = floor(dark.length / 2);
+    const first = dark.slice(0, half).reduce((a, s) => a + s.cloud, 0) / max(half, 1);
+    const second = dark.slice(half).reduce((a, s) => a + s.cloud, 0) / max(dark.length - half, 1);
+    if (second - first > 0.4) {
+        const turn = dark.find(s => s.cloud > 0.5) || dark[half];
+        return capFirst(cloudWord(first)) + ' at first, then clouds move in around ' + clock(roundTo(turn.t, 30)) + '.';
+    }
+    if (first - second > 0.4) {
+        const turn = dark.find(s => s.cloud < 0.4) || dark[half];
+        return capFirst(cloudWord(first)) + ' early, clearing around ' + clock(roundTo(turn.t, 30)) + '.';
+    }
+    return capFirst(cloudWord(mean)) + (mean > 0.88 ? ' all night.' : '.');
+}
+
+function showerTonight(n) {
+    const place = state.place;
+    const out = [];
+    for (const s of SHOWERS) {
+        let peak = null;
+        for (const c of n.samples) {
+            if (c.sun > -12 || c.t < getNow() - 600000) continue;
+            const zhr = showerZHR(s, sunLongitude(c.t));
+            if (!zhr) break;
+            const rate = showerRate(s, zhr, altOf(radiantVector(s, c.t, place.lat, place.lon)), c.nelm, 1 - (c.cloud ?? 0));
+            if (!peak || rate > peak.rate) peak = { rate, t: c.t, zhr };
+        }
+        if (peak && peak.zhr > 0) out.push({ s, ...peak });
+    }
+    return out.sort((a, b) => b.rate - a.rate);
+}
+
+function highlightSentence(n) {
+    const showers = showerTonight(n);
+    const top = showers[0];
+    if (top && top.rate >= 3) {
+        const lam = sunLongitude(getNow()), g = lonGap(lam, top.s.peak);
+        const stage = abs(g) < 0.6 ? 'peak tonight' : g < 0 ? 'are building toward their peak' : 'are past their peak';
+        return 'The ' + top.s.name + ' ' + stage + '; you might catch ' + round(top.rate) + ' an hour around ' + clock(roundTo(top.t, 60)) + '.';
+    }
+    const ups = planetsTonight(n).filter(p => p.name !== 'Mercury');
+    if (ups.length) {
+        // the brightest, with some weight for being up longer
+        const score = x => -x.mag + 0.5 * x.hours;
+        const p = ups.reduce((a, b) => score(b) > score(a) ? b : a);
+        return p.name + ' is ' + p.short + '.';
+    }
+    return '';
+}
+
+const capFirst = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+
+function planetsTonight(n) {
+    const place = state.place, now = getNow();
+    // the dark hours of this one night, from now or nightfall until first light
+    const dark = [];
+    for (const s of n.samples) {
+        if (s.t < now - 600000) continue;
+        if (s.sun < -6) dark.push(s); else if (dark.length) break;
+    }
+    if (!dark.length) return [];
+    const out = [];
+    for (const name of PLANETS) {
+        const pts = dark.map(s => { const p = planetVector(name, s.t, place.lat, place.lon); return { t: s.t, alt: altOf(p.v), az: azOf(p.v), mag: p.mag }; });
+        const low = name === 'Mercury' || name === 'Venus' ? 3 : 6;
+        const up = pts.filter(p => p.alt > low);
+        if (!up.length) continue;
+        const first = up[0], last = up[up.length - 1], peak = up.reduce((a, p) => p.alt > a.alt ? p : a);
+        const allNight = first === pts[0] && last === pts[pts.length - 1];
+        const words = [];
+        words.push(first === pts[0] ? 'in the ' + compass(first.az) + (dark[0].t <= now ? ' now' : ' as it gets dark') : 'up in the ' + compass(first.az) + ' by ' + clock(roundTo(first.t, 10)));
+        if (peak !== first && peak !== last) words.push('highest in the ' + compass(peak.az) + ' around ' + clock(roundTo(peak.t, 30)));
+        words.push(last === pts[pts.length - 1] ? 'still up at dawn' : 'sets' + (compass(last.az) !== compass(first.az) ? ' in the ' + compass(last.az) : '') + ' around ' + clock(roundTo(last.t, 10)));
+        let short;
+        if (allNight) short = 'up all night, highest in the ' + compass(peak.az) + ' around ' + clock(roundTo(peak.t, 30));
+        else if (first === pts[0]) short = 'in the ' + compass(first.az) + ' after dark until about ' + clock(roundTo(last.t, 30));
+        else short = 'up in the ' + compass(first.az) + ' from about ' + clock(roundTo(first.t, 30));
+        out.push({ name, words: words.join(', '), short, mag: peak.mag, first: first.t, hours: up.length / 6 });
+    }
+    return out.sort((a, b) => a.first - b.first);
+}
+
+function renderText() {
+    const n = state.night, p = state.place;
+    if (!n || !p) return;
+    document.getElementById('placeBtn').textContent = placeTitle(p);
+    const cloudyAtBest = state.wx && n.best.cloud != null && n.best.cloud > 0.85;
+    const countEl = document.getElementById('count');
+    if (cloudyAtBest) countEl.innerHTML = 'Cloudy';
+    else countEl.innerHTML = roundCount(n.best.seen).toLocaleString('en-US') + '<small>stars</small>';
+    const now = getNow();
+    const whenEl = document.getElementById('when');
+    if (cloudyAtBest) whenEl.textContent = 'about ' + roundCount(n.darkest.count).toLocaleString('en-US') + ' stars above the clouds at the darkest';
+    else if (abs(n.best.t - now) < 15 * 60000) whenEl.textContent = 'you could see right now, about as many as tonight gets';
+    else whenEl.textContent = 'you could see at the darkest, around ' + clock(roundTo(n.best.t, 10));
+    const note = [darkSentence(n), cloudSentence(n), highlightSentence(n)].filter(Boolean).join(' ');
+    document.getElementById('note').textContent = note;
+    const shown = shownMoment();
+    const moment = document.getElementById('moment');
+    const hint = store.get('dragged', false) ? '' : ' · drag to look around';
+    moment.textContent = shown.live ? (hint ? 'drag to look around' : '') : 'tonight at ' + clock(roundTo(shown.t, 10)) + hint;
+    document.title = 'Night · ' + placeTitle(p);
+    document.body.classList.remove('loading');
+}
+
+// ---------------------------------------------------------------------------
+// Drawing
+// ---------------------------------------------------------------------------
+
+const canvas = document.getElementById('sky');
+const g = canvas.getContext('2d');
+let W = 0, H = 0, DPR = 1, F = 300, CX = 0, CY = 0;
+const VIEW_ALT = 35;
+const buffer = document.createElement('canvas');
+const bg = buffer.getContext('2d');
+// the hills on a layer of their own, so clouds and shooting stars pass behind them
+const landBuffer = document.createElement('canvas');
+const lg = landBuffer.getContext('2d');
+let staticAt = 0, staticDirty = true;
+let hitList = [];
+let frameView = null;
+
+function resize() {
+    DPR = min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    for (const c of [canvas, buffer, landBuffer]) { c.width = round(W * DPR); c.height = round(H * DPR); }
+    F = max(0.38 * H, W / 2.31);
+    CX = W / 2;
+    CY = 0.8 * H - 2 * F * tan(VIEW_ALT * RAD / 2);
+    staticDirty = true;
+    kick();
+}
+
+// Stereographic, looking toward azimuth view at 35 degrees up
+function viewBasis(az) {
+    const A = az * RAD, a = VIEW_ALT * RAD;
+    return {
+        f: [cos(a) * sin(A), cos(a) * cos(A), sin(a)],
+        r: [cos(A), -sin(A), 0],
+        u: [-sin(a) * sin(A), -sin(a) * cos(A), cos(a)]
+    };
+}
+
+function project(v, B) {
+    const z = v[0] * B.f[0] + v[1] * B.f[1] + v[2] * B.f[2];
+    if (z < -0.35) return null;
+    const x = v[0] * B.r[0] + v[1] * B.r[1];
+    const y = v[0] * B.u[0] + v[1] * B.u[1] + v[2] * B.u[2];
+    const k = 2 * F / (1 + z);
+    return [CX + k * x, CY - k * y];
+}
+
+const fromAltAz = (alt, az) => [cos(alt * RAD) * sin(az * RAD), cos(alt * RAD) * cos(az * RAD), sin(alt * RAD)];
+
+// The low hills along the horizon, the same for a place every night
+function hillsFor(place) {
+    let seed = floor((place.lat * 1000 + 7919) * 31 + place.lon * 1000) | 0;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) | 0; return ((seed >>> 0) % 100000) / 100000; };
+    const waves = Array.from({ length: 5 }, (_, i) => ({ k: [1, 2, 3, 5, 9][i], a: [0.55, 0.45, 0.3, 0.18, 0.1][i], p: rnd() * 2 * PI }));
+    const trees = [];
+    for (let az = 0; az < 360; az += 0.35 + rnd() * 0.9) if (rnd() < 0.42) trees.push({ az, h: 0.35 + rnd() * 0.75, w: 0.18 + rnd() * 0.16 });
+    const base = az => 0.9 + waves.reduce((s, w) => s + w.a * sin(w.k * az * RAD + w.p), 0);
+    return { base, trees };
+}
+
+// Sky colour: a dark night sky, lifted by twilight, the moon and town glow
+function skyLook(c, sunV) {
+    const twl = clamp(log10(1 + c.tw) / 3.2, 0, 1);
+    const mol = clamp(log10(1 + c.mo) / 1.45, 0, 1);
+    const lpl = clamp(log10(1 + c.lp) / 1.7, 0, 1);
+    const zen = [5 + 34 * twl + 22 * mol + 26 * lpl, 7 + 62 * twl + 36 * mol + 22 * lpl, 15 + 110 * twl + 60 * mol + 26 * lpl];
+    const hor = [zen[0] * 1.35 + 70 * lpl + 18 * mol, zen[1] * 1.3 + 46 * lpl + 22 * mol, zen[2] * 1.15 + 30 * lpl + 26 * mol];
+    // warm light where the sun has just gone down
+    const sunAlt = altOf(sunV);
+    const warm = sunAlt > -14 ? clamp((sunAlt + 14) / 12, 0, 1) : 0;
+    return { zen: zen.map(x => clamp(x, 0, 255)), hor: hor.map(x => clamp(x, 0, 255)), warm, sunAz: azOf(sunV), twl, mol, lpl };
+}
+
+const rgb = (c, a = 1) => 'rgba(' + round(c[0]) + ',' + round(c[1]) + ',' + round(c[2]) + ',' + a + ')';
+
+function starColour(bv) {
+    if (bv < -0.1) return [180, 200, 255];
+    if (bv < 0.3) return [212, 224, 255];
+    if (bv < 0.6) return [246, 246, 255];
+    if (bv < 0.9) return [255, 244, 222];
+    if (bv < 1.3) return [255, 222, 182];
+    return [255, 196, 150];
+}
+
+let glowSprite = null;
+function sprite() {
+    if (glowSprite) return glowSprite;
+    const s = document.createElement('canvas');
+    s.width = s.height = 64;
+    const sg = s.getContext('2d');
+    const grd = sg.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grd.addColorStop(0, 'rgba(255,255,255,1)');
+    grd.addColorStop(0.35, 'rgba(255,255,255,0.45)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    sg.fillStyle = grd;
+    sg.fillRect(0, 0, 64, 64);
+    return glowSprite = s;
+}
+
+let mwSprite = null;
+function milkySprite() {
+    if (mwSprite) return mwSprite;
+    const s = document.createElement('canvas');
+    s.width = s.height = 64;
+    const sg = s.getContext('2d');
+    const grd = sg.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grd.addColorStop(0, 'rgba(214,222,255,1)');
+    grd.addColorStop(0.5, 'rgba(214,222,255,0.4)');
+    grd.addColorStop(1, 'rgba(214,222,255,0)');
+    sg.fillStyle = grd;
+    sg.fillRect(0, 0, 64, 64);
+    return mwSprite = s;
+}
+
+function drawStatic(moment) {
+    const p = state.place;
+    const t = moment.t;
+    const c = moment.live ? state.live : conditions(t, ctxOf());
+    const d = toDays(t);
+    const B = viewBasis(state.view);
+    const sunV = sunVector(t, p.lat, p.lon);
+    const look = skyLook(c, sunV);
+    const ctx = bg;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    hitList = [];
+
+    // the sky's gradient, from the horizon up
+    const horizonY = 0.8 * H;
+    const grad = ctx.createLinearGradient(0, horizonY, 0, 0);
+    grad.addColorStop(0, rgb(look.hor));
+    grad.addColorStop(0.35, rgb(look.zen.map((z, i) => lerp(look.hor[i], z, 0.75))));
+    grad.addColorStop(1, rgb(look.zen));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // the glow of the sun just below the horizon
+    if (look.warm > 0) {
+        const sp = project(fromAltAz(0, look.sunAz), B);
+        if (sp) {
+            const r = F * 1.6;
+            const sg = ctx.createRadialGradient(sp[0], sp[1], 0, sp[0], sp[1], r);
+            sg.addColorStop(0, 'rgba(255,150,90,' + (0.55 * look.warm) + ')');
+            sg.addColorStop(0.4, 'rgba(230,120,90,' + (0.22 * look.warm) + ')');
+            sg.addColorStop(1, 'rgba(120,80,110,0)');
+            ctx.fillStyle = sg;
+            ctx.fillRect(0, 0, W, H);
+        }
+    }
+
+    // domes of town light on the horizon
+    if (state.glow) {
+        for (let i = 0; i < 16; i++) {
+            const k = state.glow.domes[i];
+            if (k < 0.01) continue;
+            const pp = project(fromAltAz(0, i * 22.5), B);
+            if (!pp) continue;
+            const a = clamp(0.18 * log10(1 + k * 6), 0, 0.42) * (1 - 0.6 * look.twl);
+            const r = F * (0.35 + clamp(log10(1 + k * 6), 0, 1.5) * 0.35);
+            const dg = ctx.createRadialGradient(pp[0], pp[1], 0, pp[0], pp[1], r);
+            dg.addColorStop(0, 'rgba(255,176,120,' + a + ')');
+            dg.addColorStop(1, 'rgba(255,176,120,0)');
+            ctx.fillStyle = dg;
+            ctx.fillRect(0, 0, W, H);
+        }
+    }
+
+    const theta = sidereal(d) + p.lon * RAD, phi = p.lat * RAD, sp = sin(phi), cp = cos(phi);
+    const vecOf = (ra, sd, cd) => {
+        const Hh = theta - ra, cH = cos(Hh);
+        return [-cd * sin(Hh), sd * cp - cd * cH * sp, sd * sp + cd * cH * cp];
+    };
+    const clear = 1 - (c.cloud ?? 0) * 0.5;
+
+    // the Milky Way: soft light, only where the sky is dark enough to show it
+    const mwVis = clamp((c.nelm - 5.0) / 1.3, 0, 1) * clear;
+    if (mwVis > 0.02) {
+        const spr = milkySprite();
+        const size = F * 0.085;
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < NMW; i++) {
+            const v = vecOf(mw.ra[i], mw.sd[i], mw.cd[i]);
+            if (v[2] < -0.02) continue;
+            const q = project(v, B);
+            if (!q || q[0] < -size || q[0] > W + size || q[1] < -size || q[1] > H) continue;
+            const fade = clamp(v[2] * 4, 0, 1);
+            // the outline's levels nest, so brighter parts already get more points; keep each one gentle
+            ctx.globalAlpha = 0.02 * (0.5 + 0.1 * mw.lv[i]) * mwVis * fade;
+            ctx.drawImage(spr, q[0] - size, q[1] - size, size * 2, size * 2);
+        }
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+    }
+
+    // constellation lines, if wanted
+    if (state.lines) {
+        ctx.strokeStyle = 'rgba(190,205,235,' + (0.22 * clear) + ')';
+        ctx.lineWidth = 0.8;
+        const centres = {};
+        for (const line of constLines) {
+            ctx.beginPath();
+            let pen = false;
+            for (const [ra, dec] of line.pts) {
+                const v = vecOf(ra, sin(dec), cos(dec));
+                const q = v[2] > -0.05 ? project(v, B) : null;
+                if (q) {
+                    ctx[pen ? 'lineTo' : 'moveTo'](q[0], q[1]); pen = true;
+                    const cc = centres[line.con] || (centres[line.con] = { x: 0, y: 0, n: 0, up: 0 });
+                    cc.x += q[0]; cc.y += q[1]; cc.n++; cc.up += v[2];
+                } else pen = false;
+            }
+            ctx.stroke();
+        }
+        ctx.font = '11px "Lumios Typewriter", Georgia, serif';
+        ctx.fillStyle = 'rgba(200,212,236,' + (0.5 * clear) + ')';
+        ctx.textAlign = 'center';
+        for (const k in centres) {
+            const cc = centres[k];
+            if (cc.n < 2 || cc.up / cc.n < 0.08) continue;
+            ctx.fillText(CONSTELLATIONS[k], cc.x / cc.n, cc.y / cc.n);
+        }
+    }
+
+    // stars
+    const scale = clamp(F / 330, 0.85, 1.35);
+    const spr = sprite();
+    for (let i = 0; i < NSTAR; i++) {
+        const m = star.mag[i];
+        if (m > c.nelm + 0.2) break;
+        const v = vecOf(star.ra[i], star.sd[i], star.cd[i]);
+        if (v[2] < 0.002) continue;
+        const alt = asin(v[2]) / RAD;
+        const lim = c.nelm - extinction(alt);
+        const over = lim - m;
+        if (over < -0.2) continue;
+        const q = project(v, B);
+        if (!q || q[0] < -4 || q[0] > W + 4 || q[1] < -4 || q[1] > H) continue;
+        const a = clamp(0.12 + over * 0.26, 0, 1) * clear;
+        // faint stars look white; colour shows in the bright ones
+        const tint = starColour(star.bv[i]), k = clamp(over / 3, 0.2, 1);
+        const col = [lerp(240, tint[0], k), lerp(244, tint[1], k), lerp(255, tint[2], k)];
+        const r = clamp(0.45 + over * 0.36, 0.45, 3.0) * scale;
+        if (m < 1.6 && over > 1.5) {
+            ctx.globalAlpha = a * 0.5;
+            const s = r * 5;
+            ctx.drawImage(spr, q[0] - s, q[1] - s, s * 2, s * 2);
+            ctx.globalAlpha = 1;
+        }
+        ctx.fillStyle = rgb(col, a);
+        if (r < 0.9) ctx.fillRect(q[0] - r, q[1] - r, r * 2, r * 2);
+        else { ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, 2 * PI); ctx.fill(); }
+        if (STAR_NAMES[i] && over > 0.8) hitList.push({ x: q[0], y: q[1], r: 14 + r * 2, kind: 'star', i, alt, az: azOf(v) });
+    }
+
+    // planets
+    ctx.font = '12px "Lumios Typewriter", Georgia, serif';
+    ctx.textAlign = 'left';
+    for (const name of PLANETS) {
+        const pl = planetVector(name, t, p.lat, p.lon);
+        if (pl.v[2] < 0.002) continue;
+        const alt = altOf(pl.v);
+        const over = c.nelm - extinction(alt) - pl.mag;
+        if (over < 0) continue;
+        const q = project(pl.v, B);
+        if (!q || q[0] < -20 || q[0] > W + 20 || q[1] < -20 || q[1] > H) continue;
+        const col = PLANET_LOOK[name].rgb;
+        const r = clamp(1.2 + (2 - pl.mag) * 0.38, 1.3, 3.4) * scale;
+        const a = clamp(0.4 + over * 0.15, 0, 1) * clear;
+        ctx.globalAlpha = a * 0.55;
+        ctx.drawImage(spr, q[0] - r * 5, q[1] - r * 5, r * 10, r * 10);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = rgb(col, a);
+        ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, 2 * PI); ctx.fill();
+        ctx.fillStyle = 'rgba(225,232,244,' + (0.75 * a) + ')';
+        ctx.fillText(name, q[0] + r + 6, q[1] + 4);
+        hitList.push({ x: q[0], y: q[1], r: 24, kind: 'planet', name, alt, az: azOf(pl.v), mag: pl.mag });
+    }
+
+    // the moon, lit on the side facing the sun
+    const mv = c.mv;
+    if (mv[2] > -0.03) {
+        const q = project(mv, B);
+        if (q && q[0] > -60 && q[0] < W + 60 && q[1] > -60) {
+            const R = clamp(F * 0.026, 7, 15);
+            const frac = c.ill.fraction;
+            const halo = ctx.createRadialGradient(q[0], q[1], R, q[0], q[1], R * (4 + 6 * frac));
+            halo.addColorStop(0, 'rgba(225,232,250,' + (0.32 * frac + 0.04) + ')');
+            halo.addColorStop(1, 'rgba(225,232,250,0)');
+            ctx.fillStyle = halo;
+            ctx.fillRect(q[0] - R * 11, q[1] - R * 11, R * 22, R * 22);
+            // which way the sun is, on screen
+            const dot = sunV[0] * mv[0] + sunV[1] * mv[1] + sunV[2] * mv[2];
+            const tow = [sunV[0] - dot * mv[0], sunV[1] - dot * mv[1], sunV[2] - dot * mv[2]];
+            const tl = hypot(...tow) || 1;
+            const ahead = project([mv[0] + 0.02 * tow[0] / tl, mv[1] + 0.02 * tow[1] / tl, mv[2] + 0.02 * tow[2] / tl], B);
+            const chi = ahead ? atan2(ahead[1] - q[1], ahead[0] - q[0]) : 0;
+            ctx.save();
+            ctx.translate(q[0], q[1]);
+            ctx.rotate(chi);
+            ctx.fillStyle = 'rgba(70,78,96,0.55)';
+            ctx.beginPath(); ctx.arc(0, 0, R, 0, 2 * PI); ctx.fill();
+            ctx.fillStyle = 'rgba(246,242,228,1)';
+            ctx.beginPath();
+            const steps = 40, kx = 1 - 2 * frac;
+            for (let s = 0; s <= steps; s++) { const ang = -PI / 2 + PI * s / steps; ctx[s ? 'lineTo' : 'moveTo'](R * cos(ang), R * sin(ang)); }
+            for (let s = steps; s >= 0; s--) { const ang = -PI / 2 + PI * s / steps; ctx.lineTo(kx * R * cos(ang), R * sin(ang)); }
+            ctx.closePath(); ctx.fill();
+            ctx.restore();
+            hitList.push({ x: q[0], y: q[1], r: R + 16, kind: 'moon' });
+        }
+    }
+
+    // a meteor shower's radiant, when one is going
+    const lam = sunLongitude(t);
+    for (const s of SHOWERS) {
+        const zhr = showerZHR(s, lam);
+        if (zhr < 3) continue;
+        const v = radiantVector(s, t, p.lat, p.lon);
+        if (v[2] < 0.03) continue;
+        const q = project(v, B);
+        if (!q || q[0] < 0 || q[0] > W || q[1] < 0 || q[1] > H) continue;
+        ctx.strokeStyle = 'rgba(210,220,240,0.45)';
+        ctx.lineWidth = 0.8;
+        for (let k = 0; k < 4; k++) {
+            const ang = PI / 4 + k * PI / 2;
+            ctx.beginPath(); ctx.moveTo(q[0] + 4 * cos(ang), q[1] + 4 * sin(ang)); ctx.lineTo(q[0] + 9 * cos(ang), q[1] + 9 * sin(ang)); ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(210,220,240,0.6)';
+        ctx.font = '11px "Lumios Typewriter", Georgia, serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(s.name, q[0], q[1] + 22);
+        hitList.push({ x: q[0], y: q[1], r: 22, kind: 'radiant', s, zhr });
+    }
+
+    // the land: low hills with trees, lit faintly by the moon and the towns
+    {
+    const ctx = lg;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, landBuffer.width, landBuffer.height);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    const hills = state.hills;
+    const lit = clamp(look.mol * 0.6 + look.lpl * 0.4 + look.twl * 0.5, 0, 1);
+    const ground = [lerp(4, 22, lit), lerp(5, 25, lit), lerp(9, 34, lit)];
+    ctx.fillStyle = rgb(ground);
+    ctx.beginPath();
+    let started = false;
+    const pts = [];
+    for (let k = -100; k <= 100; k += 0.5) {
+        const az = (state.view + k + 360) % 360;
+        const q = project(fromAltAz(hills.base(az), az), B);
+        if (q) pts.push(q);
+    }
+    for (const q of pts) { ctx[started ? 'lineTo' : 'moveTo'](q[0], q[1]); started = true; }
+    if (pts.length) {
+        ctx.lineTo(pts[pts.length - 1][0], H + 10);
+        ctx.lineTo(pts[0][0], H + 10);
+        ctx.closePath();
+        ctx.fill();
+    }
+    for (const tr of hills.trees) {
+        const k = lonGap(tr.az, state.view);
+        if (abs(k) > 100) continue;
+        const b = hills.base(tr.az) - 0.15;
+        const q0 = project(fromAltAz(b, tr.az - tr.w), B), q1 = project(fromAltAz(b, tr.az + tr.w), B), qt = project(fromAltAz(b + tr.h, tr.az), B);
+        if (!q0 || !q1 || !qt) continue;
+        ctx.beginPath(); ctx.moveTo(q0[0], q0[1]); ctx.lineTo(qt[0], qt[1]); ctx.lineTo(q1[0], q1[1]); ctx.closePath(); ctx.fill();
+    }
+    // compass points just under the hills
+    ctx.font = '11px "Lumios Typewriter", Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(170,182,204,0.55)';
+    const LET = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    for (let i = 0; i < 8; i++) {
+        const az = i * 45;
+        if (abs(lonGap(az, state.view)) > 95) continue;
+        const q = project(fromAltAz(-2.6, az), B);
+        if (q && q[0] > 10 && q[0] < W - 10) ctx.fillText(LET[i], q[0], q[1]);
+    }
+    }
+
+    frameView = { B, look, c, t, live: moment.live, theta, lam };
+    staticDirty = false;
+    staticAt = Date.now();
+}
+
+// ---------------------------------------------------------------------------
+// What moves: clouds drifting, shooting stars, a little twinkle
+// ---------------------------------------------------------------------------
+
+const meteors = [];
+let lastFrame = 0, nextMeteorCheck = 0, running = false;
+const ambientBoost = params.get('meteors') === 'many' ? 40 : 4; // shooting stars come a few times more often than in life, so you see some
+
+function cloudPuffs(n, seed) {
+    let s = seed | 0;
+    const rnd = () => { s = (s * 1103515245 + 12345) | 0; return ((s >>> 0) % 100000) / 100000; };
+    return Array.from({ length: n }, () => ({ az: rnd() * 360, alt: 4 + pow(rnd(), 0.8) * 80, rx: 6 + rnd() * 14, ry: 3 + rnd() * 6, a: 0.5 + rnd() * 0.5 }));
+}
+const PUFFS = cloudPuffs(90, 4242);
+
+function drawClouds(ctx, fv, time) {
+    const cloud = fv.c.cloud;
+    if (cloud == null || cloud < 0.04) return;
+    const w = state.wx;
+    const dir = (w ? hourly(w, w.windDir, fv.t) : null) ?? 250;
+    const drift = (time / 1000) * 0.05; // degrees per second, faster than life so it reads as moving
+    const n = round(cloud * PUFFS.length);
+    const look = fv.look;
+    const lit = [look.zen[0] * 1.25 + 40 * look.lpl + 28 * look.mol, look.zen[1] * 1.22 + 30 * look.lpl + 30 * look.mol, look.zen[2] * 1.12 + 24 * look.lpl + 34 * look.mol];
+    const over = clamp((cloud - 0.55) / 0.45, 0, 1);
+    if (over > 0) {
+        ctx.fillStyle = rgb(lit, 0.93 * pow(over, 0.8));
+        ctx.fillRect(0, 0, W, H);
+    }
+    for (let i = 0; i < n; i++) {
+        const pf = PUFFS[i];
+        const az = (pf.az + drift * (1 + pf.alt / 120) + ((dir + 180) % 360) * 0) % 360;
+        const v = fromAltAz(pf.alt, az);
+        const q = project(v, fv.B);
+        if (!q) continue;
+        const z = 2 * F / (1 + (v[0] * fv.B.f[0] + v[1] * fv.B.f[1] + v[2] * fv.B.f[2]));
+        const rx = pf.rx * RAD * z * 0.5, ry = pf.ry * RAD * z * 0.5;
+        if (q[0] < -rx * 2 || q[0] > W + rx * 2 || q[1] < -ry * 2 || q[1] > 0.8 * H + ry) continue;
+        ctx.save();
+        ctx.translate(q[0], q[1]);
+        ctx.scale(1, ry / rx);
+        const cg = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+        cg.addColorStop(0, rgb(lit, 0.9 * pf.a));
+        cg.addColorStop(0.6, rgb(lit, 0.55 * pf.a));
+        cg.addColorStop(1, rgb(lit, 0));
+        ctx.fillStyle = cg;
+        ctx.beginPath(); ctx.arc(0, 0, rx, 0, 2 * PI); ctx.fill();
+        ctx.restore();
+    }
+}
+
+function spawnMeteor(fv, shower) {
+    const p = state.place;
+    let start, dirv;
+    const rand = Math.random;
+    if (shower) {
+        const rv = radiantVector(shower, fv.t, p.lat, p.lon);
+        // a point 15 to 60 degrees from the radiant, heading away from it
+        const dist = (15 + rand() * 45) * RAD, ang = rand() * 2 * PI;
+        const ref = abs(rv[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+        let e1 = [rv[1] * ref[2] - rv[2] * ref[1], rv[2] * ref[0] - rv[0] * ref[2], rv[0] * ref[1] - rv[1] * ref[0]];
+        const l1 = hypot(...e1); e1 = e1.map(x => x / l1);
+        const e2 = [rv[1] * e1[2] - rv[2] * e1[1], rv[2] * e1[0] - rv[0] * e1[2], rv[0] * e1[1] - rv[1] * e1[0]];
+        const dvec = e1.map((x, i) => cos(ang) * x + sin(ang) * e2[i]);
+        start = rv.map((x, i) => cos(dist) * x + sin(dist) * dvec[i]);
+        dirv = rv.map((x, i) => -sin(dist) * x + cos(dist) * dvec[i]);
+    } else {
+        const alt = 15 + rand() * 60, az = state.view + (rand() - 0.5) * 120;
+        start = fromAltAz(alt, az);
+        const ang = rand() * 2 * PI;
+        const east = [cos(az * RAD), -sin(az * RAD), 0];
+        const up = [-sin(alt * RAD) * sin(az * RAD), -sin(alt * RAD) * cos(az * RAD), cos(alt * RAD)];
+        dirv = east.map((x, i) => cos(ang) * x + sin(ang) * up[i]);
+    }
+    if (start[2] < 0.15) return;
+    const speed = shower ? shower.speed : 30 + rand() * 30;
+    meteors.push({ start, dirv, len: (6 + rand() * 12) * RAD, born: performance.now(), life: 900 - speed * 8 + rand() * 200, bright: 0.5 + rand() * 0.5 });
+}
+
+function drawMeteors(ctx, fv, now) {
+    for (let i = meteors.length - 1; i >= 0; i--) {
+        const m = meteors[i];
+        const k = (now - m.born) / m.life;
+        if (k > 1) { meteors.splice(i, 1); continue; }
+        const head = k * m.len, tail = max(0, head - m.len * 0.45);
+        const at = s => m.start.map((x, j) => cos(s) * x + sin(s) * m.dirv[j]);
+        const qa = project(at(tail), fv.B), qb = project(at(head), fv.B);
+        if (!qa || !qb) continue;
+        const a = sin(k * PI) * m.bright;
+        const lg = ctx.createLinearGradient(qa[0], qa[1], qb[0], qb[1]);
+        lg.addColorStop(0, 'rgba(255,255,255,0)');
+        lg.addColorStop(1, 'rgba(255,252,240,' + a + ')');
+        ctx.strokeStyle = lg;
+        ctx.lineWidth = 1.4;
+        ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(qa[0], qa[1]); ctx.lineTo(qb[0], qb[1]); ctx.stroke();
+    }
+}
+
+function maybeMeteors(fv, now) {
+    if (now < nextMeteorCheck) return;
+    nextMeteorCheck = now + 1000;
+    const c = fv.c;
+    if (c.sun > -10) return;
+    const clear = 1 - (c.cloud ?? 0);
+    const p = state.place;
+    const consider = [[null, SPORADIC_HR * pow(2.2, min(c.nelm, 6.5) - 6.5) * clear]];
+    for (const s of SHOWERS) {
+        const zhr = showerZHR(s, fv.lam);
+        if (zhr <= 0) continue;
+        consider.push([s, showerRate(s, zhr, altOf(radiantVector(s, fv.t, p.lat, p.lon)), c.nelm, clear)]);
+    }
+    for (const [s, hr] of consider) {
+        // a third of the sky is on screen; per second
+        const chance = hr / 3600 * 0.35 * ambientBoost;
+        if (Math.random() < chance) spawnMeteor(fv, s);
+    }
+}
+
+function frame(ts) {
+    running = false;
+    if (!state.place || !state.night) return;
+    const moment = shownMoment();
+    if (staticDirty || Date.now() - staticAt > 20000) drawStatic(moment);
+    const fv = frameView;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(buffer, 0, 0);
+    g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    drawClouds(g, fv, ts);
+    maybeMeteors(fv, ts);
+    drawMeteors(g, fv, ts);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(landBuffer, 0, 0);
+    tickInertia();
+    const busy = meteors.length || (fv.c.cloud > 0.04) || inertia;
+    if (!document.hidden) {
+        if (busy) { running = true; requestAnimationFrame(frame); }
+        else { running = true; setTimeout(() => requestAnimationFrame(frame), 250); }
+    }
+}
+
+function kick() {
+    staticDirty = true;
+    if (!running) { running = true; requestAnimationFrame(frame); }
+}
+
+// ---------------------------------------------------------------------------
+// Turning to look around, and tapping things
+// ---------------------------------------------------------------------------
+
+let drag = null, inertia = 0;
+function tickInertia() {
+    if (!inertia || drag) return;
+    state.view = (state.view + inertia + 360) % 360;
+    inertia *= 0.92;
+    if (abs(inertia) < 0.02) { inertia = 0; store.set('view', state.view); }
+    staticDirty = true;
+}
+
+canvas.addEventListener('pointerdown', e => {
+    drag = { x: e.clientX, y: e.clientY, view: state.view, moved: false, lastX: e.clientX, lastT: performance.now(), v: 0 };
+    inertia = 0;
+    canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x;
+    if (!drag.moved && abs(dx) + abs(e.clientY - drag.y) > 8) { drag.moved = true; canvas.classList.add('dragging'); hideTag(); }
+    if (!drag.moved) return;
+    const degPerPx = 1 / F / RAD * 1.15;
+    state.view = (drag.view - dx * degPerPx + 3600) % 360;
+    const now = performance.now();
+    drag.v = -(e.clientX - drag.lastX) * degPerPx / max(1, now - drag.lastT) * 16;
+    drag.lastX = e.clientX; drag.lastT = now;
+    staticDirty = true;
+    kick();
+});
+canvas.addEventListener('pointerup', e => {
+    if (!drag) return;
+    const wasDrag = drag.moved, v = drag.v;
+    drag = null;
+    canvas.classList.remove('dragging');
+    if (wasDrag) {
+        inertia = abs(v) > 0.05 ? clamp(v, -6, 6) : 0;
+        if (!inertia) store.set('view', state.view);
+        if (!store.get('dragged', false)) { store.set('dragged', true); renderText(); }
+        kick();
+        return;
+    }
+    tap(e.clientX, e.clientY);
+});
+canvas.addEventListener('pointercancel', () => { drag = null; canvas.classList.remove('dragging'); });
+
+document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeSheets();
+    if (document.querySelector('.sheet.open')) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        state.view = (state.view + (e.key === 'ArrowLeft' ? -10 : 10) + 360) % 360;
+        store.set('view', state.view);
+        kick();
+    }
+});
+
+const tagEl = document.getElementById('tag');
+let tagTimer = null;
+function hideTag() { tagEl.classList.remove('show'); }
+function showTag(x, y, html) {
+    tagEl.innerHTML = html;
+    tagEl.style.left = clamp(x, 90, W - 90) + 'px';
+    tagEl.style.top = max(y, 70) + 'px';
+    tagEl.classList.add('show');
+    clearTimeout(tagTimer);
+    tagTimer = setTimeout(hideTag, 4500);
+}
+
+function tap(x, y) {
+    let hit = null, bestD = 1e9;
+    for (const h of hitList) {
+        const dd = hypot(h.x - x, h.y - y);
+        if (dd < h.r && dd < bestD) { hit = h; bestD = dd; }
+    }
+    if (!hit) {
+        if (tagEl.classList.contains('show')) { hideTag(); return; }
+        openDetails();
+        return;
+    }
+    const where = h => compass(h.az) + ', ' + round(h.alt) + '° up';
+    let html = '';
+    if (hit.kind === 'star') {
+        const con = star.con[hit.i] >= 0 ? CONSTELLATIONS[star.con[hit.i]] : null;
+        html = escapeHtml(STAR_NAMES[hit.i]) + '<small>' + (con ? 'in ' + escapeHtml(con) + ' · ' : '') + where(hit) + '</small>';
+    } else if (hit.kind === 'planet') {
+        html = hit.name + '<small>' + where(hit) + '</small>';
+    } else if (hit.kind === 'moon') {
+        const c = frameView.c;
+        html = capFirst(phaseName(c.ill.phase)) + '<small>' + round(c.ill.fraction * 100) + '% lit · ' + compass(azOf(c.mv)) + ', ' + round(altOf(c.mv)) + '° up</small>';
+    } else if (hit.kind === 'radiant') {
+        html = 'Where the ' + hit.s.name + ' come from<small>shooting stars streak away from here</small>';
+    }
+    showTag(hit.x, hit.y, html);
+}
+
+function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+}
+
+// ---------------------------------------------------------------------------
+// Tonight's details
+// ---------------------------------------------------------------------------
+
+const scrim = document.getElementById('scrim');
+function openSheet(id) {
+    closeSheets();
+    document.getElementById(id).classList.add('open');
+    scrim.classList.add('open');
+}
+function closeSheets() {
+    document.querySelectorAll('.sheet.open').forEach(s => s.classList.remove('open'));
+    scrim.classList.remove('open');
+}
+scrim.addEventListener('click', closeSheets);
+document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeSheets));
+
+function openDetails() {
+    fillDetails();
+    openSheet('detailSheet');
+    document.getElementById('detailBody').scrollTop = 0;
+}
+document.getElementById('count').addEventListener('click', openDetails);
+document.getElementById('count').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDetails(); } });
+
+const temp = f => state.units === 'C' ? round((f - 32) * 5 / 9) + '°C' : round(f) + '°F';
+
+function fillDetails() {
+    const n = state.night, p = state.place;
+    if (!n || !p) return;
+    document.getElementById('detailTitle').textContent = 'Tonight in ' + placeTitle(p);
+    drawChart(n);
+
+    // times
+    const rows = [];
+    const add = (k, v) => { if (v) rows.push('<dt>' + k + '</dt><dd>' + v + '</dd>'); };
+    const evening = n.win.polar ? null : n.win.start;
+    add('Sunset', evening && clock(evening));
+    add('Fully dark', n.dusk ? clock(n.dusk) : 'not tonight');
+    const ill = moonIllumination(n.best.t);
+    add('Moon', capFirst(phaseName(ill.phase)) + ', ' + round(ill.fraction * 100) + '% lit');
+    for (const ev of n.moonEvents.filter(x => x.t >= n.win.start && x.t <= n.win.end)) add(ev.rising ? 'Moonrise' : 'Moonset', clock(ev.t));
+    if (!n.moonEvents.some(x => x.t >= n.win.start && x.t <= n.win.end)) add('Moon tonight', n.samples[0].moonAlt > 0 ? 'up all night' : 'down all night');
+    add('Dawn starts', n.dawn ? clock(n.dawn) : null);
+    add('Sunrise', n.win.polar ? null : clock(n.win.end));
+    const nf = nextPhase(getNow(), 0.5), nn = nextPhase(getNow(), 0);
+    add('Next new moon', nn && weekday(nn) + ', ' + dateLabel(nn));
+    add('Next full moon', nf && weekday(nf) + ', ' + dateLabel(nf));
+    document.getElementById('times').innerHTML = rows.join('');
+
+    // planets
+    const pl = planetsTonight(n);
+    document.getElementById('planets').innerHTML = pl.length
+        ? pl.map(x => '<li><b>' + x.name + '</b> <em>' + escapeHtml(x.words) + '</em></li>').join('')
+        : '<li><em>None of the bright planets is up in the dark hours tonight.</em></li>';
+
+    // meteor showers
+    const active = showerTonight(n).filter(x => x.zhr >= 1);
+    const lamNow = sunLongitude(getNow());
+    const items = active.map(x => '<li><b>' + x.s.name + '</b> <em>' + (x.rate >= 1
+        ? 'up to about ' + round(x.rate) + ' an hour from here around ' + clock(roundTo(x.t, 60))
+        : 'going on, but fewer than one an hour from here tonight') + (abs(lonGap(lamNow, x.s.peak)) < 1 ? ', near its peak' : '') + '</em></li>');
+    const upcoming = SHOWERS.filter(s => !active.some(a => a.s === s) && s.zhr >= 10)
+        .map(s => ({ s, when: whenSunAt(getNow(), s.peak) })).filter(x => x.when).sort((a, b) => a.when - b.when).slice(0, 3);
+    for (const u of upcoming) {
+        const moon = moonIllumination(u.when);
+        const moonWords = moon.fraction < 0.25 ? 'little moon to spoil it' : moon.fraction < 0.6 ? 'a half-lit moon' : 'a bright moon in the way';
+        items.push('<li><b>' + u.s.name + '</b> <em>peak ' + dateLabel(u.when) + ', up to ' + u.s.zhr + ' an hour in a dark sky, ' + moonWords + '</em></li>');
+    }
+    items.push('<li><em>On any dark night, a few stray shooting stars an hour come from no shower at all.</em></li>');
+    document.getElementById('showers').innerHTML = items.join('');
+
+    // light pollution
+    const lp = state.glow ? state.glow.zenith : null;
+    let sky;
+    if (lp == null) {
+        sky = state.glowFailed ? "Couldn't load the light map, so this treats the sky as dark." : 'Working out the town glow here…';
+    } else {
+        const sqm = sqmOf(lp), b = bortleOf(sqm), nelm = nelmOf(sqm);
+        const domes = state.glow.domes, top = domes.indexOf(max(...domes));
+        const mwWords = nelm >= 6.1 ? 'The Milky Way stands out on moonless nights.' : nelm >= 5.5 ? 'The Milky Way is faint here even on moonless nights.' : 'Town light washes out the Milky Way here.';
+        sky = 'About class ' + b[1] + ' on the Bortle scale, ' + b[2] + ': on a clear moonless night the sky overhead is near ' + sqm.toFixed(1) +
+            ' magnitudes per square arcsecond, and the faintest stars you\'d see are around magnitude ' + nelm.toFixed(1) + '. ' + mwWords +
+            (domes[top] > 0.03 ? ' The brightest glow on the horizon is to the ' + COMPASS16[top] + '.' : '') +
+            ' This is an estimate from satellite pictures of night lights, so a nearby light or a hill can change it.';
+    }
+    document.getElementById('yourSky').textContent = sky;
+
+    // weather
+    const wx = state.wx;
+    let wtxt;
+    if (!wx) wtxt = state.wxFailed ? "Couldn't reach the forecast, so clouds aren't counted." : 'Loading the forecast…';
+    else {
+        const dark = n.samples.filter(s => s.sun < -6);
+        const temps = dark.map(s => ({ t: s.t, v: hourly(wx, wx.temp, s.t) })).filter(x => x.v != null);
+        const winds = dark.map(s => hourly(wx, wx.wind, s.t)).filter(x => x != null);
+        const lo = temps.length ? temps.reduce((a, x) => x.v < a.v ? x : a) : null;
+        const parts = [cloudSentence(n) || ''];
+        if (lo) parts.push('Down to ' + temp(lo.v) + ' around ' + clock(roundTo(lo.t, 60)) + '.');
+        if (winds.length) {
+            const wmax = max(...winds);
+            parts.push(wmax < 4 ? 'Hardly any wind.' : 'Wind up to ' + (state.units === 'C' ? round(wmax * 1.609) + ' km/h' : round(wmax) + ' mph') + '.');
+        }
+        if (wx.stale) parts.push('This forecast is from ' + clock(new Date(wx.at)) + '.');
+        wtxt = parts.filter(Boolean).join(' ');
+    }
+    document.getElementById('weather').textContent = wtxt;
+
+    setToggles();
+    document.getElementById('about').innerHTML =
+        'The stars, moon and planets are worked out on your phone for ' + escapeHtml(placeTitle(p)) + (ZONE && ZONE !== Intl.DateTimeFormat().resolvedOptions().timeZone ? ', with times on its own clock' : '') +
+        '. The star count adds up the moon, twilight and town glow at each moment of the night, then takes away the share of sky the forecast covers in cloud. ' +
+        'Clouds, temperature and wind come from <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. ' +
+        'Town glow is estimated from NASA\'s <a href="https://earthobservatory.nasa.gov/features/NightLights" target="_blank" rel="noopener">Black Marble</a> night-lights picture. ' +
+        'Stars, constellations and the Milky Way are from the Yale Bright Star Catalogue by way of <a href="https://github.com/ofrohn/d3-celestial" target="_blank" rel="noopener">d3-celestial</a>. ' +
+        'Meteor showers follow the <a href="https://www.imo.net/resources/calendar/" target="_blank" rel="noopener">International Meteor Organization</a>\'s calendar. ' +
+        'Shooting stars on the screen come a few times more often than in life.';
+}
+
+function drawChart(n) {
+    const cv = document.getElementById('chart');
+    const w = cv.clientWidth || 340, h = cv.clientHeight || 132;
+    const dpr = min(window.devicePixelRatio || 1, 2);
+    cv.width = round(w * dpr); cv.height = round(h * dpr);
+    const c = cv.getContext('2d');
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, w, h);
+    const s = n.samples;
+    if (s.length < 2) return;
+    const t0 = s[0].t.valueOf(), t1 = s[s.length - 1].t.valueOf();
+    const X = t => (t - t0) / (t1 - t0) * w;
+    const bandTop = 34, bandH = 46;
+    // darkness: the colour of the sky overhead at each moment
+    const p = state.place;
+    for (let i = 0; i < s.length - 1; i++) {
+        const look = skyLook(s[i], sunVector(s[i].t, p.lat, p.lon));
+        c.fillStyle = rgb(look.warm > 0.6 ? look.hor : look.zen.map((z, k) => lerp(z, look.hor[k], 0.25)));
+        c.fillRect(X(s[i].t), bandTop, X(s[i + 1].t) - X(s[i].t) + 0.6, bandH);
+    }
+    // clouds hanging over it
+    if (state.wx) {
+        c.fillStyle = 'rgba(205,212,222,0.9)';
+        for (let i = 0; i < s.length - 1; i++) {
+            const cl = s[i].cloud;
+            if (cl == null || cl < 0.03) continue;
+            c.fillRect(X(s[i].t), bandTop, X(s[i + 1].t) - X(s[i].t) + 0.6, bandH * cl);
+        }
+    }
+    // the moon's time up, as a line over the band
+    c.strokeStyle = 'rgba(70,82,100,0.9)';
+    c.lineWidth = 2;
+    let pen = false;
+    c.beginPath();
+    for (const x of s) {
+        if (x.moonAlt > 0) { c[pen ? 'lineTo' : 'moveTo'](X(x.t), bandTop - 9); pen = true; } else pen = false;
+    }
+    c.stroke();
+    const moonUp = s.find(x => x.moonAlt > 0);
+    c.font = '11px "Lumios Typewriter", Georgia, serif';
+    c.fillStyle = '#5b6878';
+    c.textAlign = 'left';
+    if (moonUp) c.fillText('moon up', clamp(X(moonUp.t) + 2, 0, w - 60), bandTop - 14);
+    // stars you could see: a thin line along the top of the band
+    const most = max(...s.map(x => x.seen), 1);
+    c.strokeStyle = '#d9a441';
+    c.lineWidth = 1.5;
+    c.beginPath();
+    s.forEach((x, i) => c[i ? 'lineTo' : 'moveTo'](X(x.t), bandTop + bandH - 3 - (bandH - 8) * x.seen / most));
+    c.stroke();
+    // the hours
+    c.fillStyle = '#5b6878';
+    c.textAlign = 'center';
+    const first = Math.ceil(t0 / HOUR) * HOUR;
+    for (let t = first; t <= t1; t += HOUR) {
+        const hr = localHour(new Date(t));
+        const xx = X(t);
+        c.fillStyle = 'rgba(91,104,120,0.6)';
+        c.fillRect(xx, bandTop + bandH, 1, hr % 3 === 0 ? 6 : 3);
+        if (hr % 3 === 0 && xx > 12 && xx < w - 12) { c.fillStyle = '#5b6878'; c.fillText(hourLabel(new Date(t)), xx, bandTop + bandH + 19); }
+    }
+    // now, and the darkest moment
+    const now = getNow().valueOf();
+    if (now > t0 && now < t1) {
+        c.fillStyle = '#c0392b';
+        c.fillRect(X(now) - 1, bandTop - 4, 2, bandH + 8);
+        c.fillText('now', clamp(X(now), 14, w - 14), bandTop + bandH + 33);
+    }
+    c.fillStyle = '#2b3440';
+    c.textAlign = 'center';
+    const bx = clamp(X(n.best.t.valueOf()), 30, w - 30);
+    c.fillText('darkest', bx, 12);
+    c.fillRect(X(n.best.t.valueOf()) - 0.5, 16, 1, bandTop - 18);
+    document.getElementById('chartKey').innerHTML =
+        '<span style="background:linear-gradient(90deg,#6f8fb8,#0b1022)"></span>sky overhead, from twilight to dark &nbsp; ' +
+        (state.wx ? '<span style="background:#cdd4de"></span>cloud &nbsp; ' : '') +
+        '<span style="background:#d9a441;height:2px;vertical-align:3px"></span>stars you could see';
+}
+
+function setToggles() {
+    document.getElementById('linesBtn').classList.toggle('on', state.lines);
+    document.getElementById('unitsBtn').textContent = state.units === 'C' ? 'Using °C' : 'Using °F';
+    document.getElementById('quietBtn').classList.toggle('on', state.quiet);
+    document.getElementById('awakeBtn').classList.toggle('on', !!wakeLock);
+}
+
+document.getElementById('linesBtn').addEventListener('click', () => { state.lines = !state.lines; store.set('lines', state.lines); setToggles(); kick(); });
+document.getElementById('unitsBtn').addEventListener('click', () => { state.units = state.units === 'C' ? 'F' : 'C'; store.set('units', state.units); fillDetails(); });
+document.getElementById('quietBtn').addEventListener('click', () => { state.quiet = !state.quiet; store.set('quiet', state.quiet); applyQuiet(); setToggles(); });
+
+function applyQuiet() { document.body.classList.toggle('quiet', state.quiet); }
+
+let wakeLock = null;
+document.getElementById('awakeBtn').addEventListener('click', async () => {
+    if (wakeLock) { try { await wakeLock.release(); } catch (e) {} wakeLock = null; setToggles(); return; }
+    try {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => { wakeLock = null; setToggles(); });
+    } catch (e) { wakeLock = null; }
+    setToggles();
+});
+
+// ---------------------------------------------------------------------------
+// Choosing a place: a town by name (Open-Meteo's free place finder) or your own location
+// ---------------------------------------------------------------------------
+
+document.getElementById('placeBtn').addEventListener('click', () => {
+    showFound(null);
+    openSheet('placeSheet');
+});
+
+const US_STATES = { al: 'alabama', ak: 'alaska', az: 'arizona', ar: 'arkansas', ca: 'california', co: 'colorado', ct: 'connecticut', de: 'delaware', fl: 'florida', ga: 'georgia', hi: 'hawaii', id: 'idaho', il: 'illinois', in: 'indiana', ia: 'iowa', ks: 'kansas', ky: 'kentucky', la: 'louisiana', me: 'maine', md: 'maryland', ma: 'massachusetts', mi: 'michigan', mn: 'minnesota', ms: 'mississippi', mo: 'missouri', mt: 'montana', ne: 'nebraska', nv: 'nevada', nh: 'new hampshire', nj: 'new jersey', nm: 'new mexico', ny: 'new york', nc: 'north carolina', nd: 'north dakota', oh: 'ohio', ok: 'oklahoma', or: 'oregon', pa: 'pennsylvania', ri: 'rhode island', sc: 'south carolina', sd: 'south dakota', tn: 'tennessee', tx: 'texas', ut: 'utah', vt: 'vermont', va: 'virginia', wa: 'washington', wv: 'west virginia', wi: 'wisconsin', wy: 'wyoming', dc: 'district of columbia' };
+
+async function findPlaces(text) {
+    const bits = text.split(',').map(x => x.trim()).filter(Boolean);
+    if (!bits.length || bits[0].length < 2) return [];
+    const rest = bits.slice(1).map(x => x.toLowerCase());
+    const res = await fetch('https://geocoding-api.open-meteo.com/v1/search?count=' + (rest.length ? 40 : 10) + '&language=en&format=json&name=' + encodeURIComponent(bits[0]));
+    if (!res.ok) throw new Error('find ' + res.status);
+    const j = await res.json();
+    let list = (j.results || []).filter(r => isFinite(r.latitude) && isFinite(r.longitude));
+    if (rest.length) {
+        list = list.filter(r => rest.every(w => {
+            const words = [r.admin1, r.admin2, r.country, r.country_code].filter(Boolean).map(x => x.toLowerCase());
+            const full = US_STATES[w] && r.country_code === 'US' ? US_STATES[w] : null;
+            return words.some(x => x.startsWith(w) || x === full) || (w === 'usa' && r.country_code === 'US') || (w === 'uk' && r.country_code === 'GB');
+        }));
+    }
+    return list.slice(0, 10).map(r => ({
+        lat: r.latitude, lon: r.longitude, name: r.name, tz: r.timezone,
+        label: [r.name, r.admin1 && r.admin1 !== r.name ? r.admin1 : null, r.country].filter(Boolean).join(', ')
+    }));
+}
+
+let foundList = [], findSeq = 0, findTimer = null;
+function showFound(list, words) {
+    const box = document.getElementById('found');
+    if (list === null) {
+        const recent = store.get('recent', []);
+        foundList = recent;
+        box.innerHTML = (recent.length ? '<p class="hint">Recent</p>' : '<p class="hint">Search for a town, add its state or country after a comma to narrow it, or use where you are.</p>') +
+            recent.map((p, k) => '<button type="button" data-k="' + k + '"' + (state.place && p.label === state.place.label ? ' class="current"' : '') + '>' + escapeHtml(p.label) + '</button>').join('');
+        return;
+    }
+    foundList = list;
+    if (words) { box.innerHTML = '<p class="hint">' + escapeHtml(words) + '</p>'; return; }
+    box.innerHTML = list.map((p, k) => '<button type="button" data-k="' + k + '">' + escapeHtml(p.label) + '</button>').join('');
+}
+
+function runFind(now) {
+    const text = document.getElementById('findBox').value.trim();
+    clearTimeout(findTimer);
+    if (text.length < 2) { showFound(null); return; }
+    const go = () => {
+        const seq = ++findSeq;
+        findPlaces(text).then(list => {
+            if (seq !== findSeq) return;
+            showFound(list, list.length ? null : 'No town by that name. Try just the town, or add its state or country after a comma.');
+        }).catch(() => {
+            if (seq === findSeq) showFound([], navigator.onLine === false ? 'Searching needs a connection.' : "Couldn't search just now.");
+        });
+    };
+    if (now) go(); else findTimer = setTimeout(go, 350);
+}
+
+document.getElementById('findBox').addEventListener('input', () => runFind(false));
+document.getElementById('findForm').addEventListener('submit', e => { e.preventDefault(); runFind(true); });
+document.getElementById('found').addEventListener('click', e => {
+    const b = e.target.closest('button[data-k]');
+    if (!b) return;
+    const p = foundList[+b.dataset.k];
+    if (p) choosePlace(p);
+});
+
+function choosePlace(p) {
+    store.set('place', p);
+    const recent = store.get('recent', []).filter(x => x.label !== p.label);
+    recent.unshift(p);
+    store.set('recent', recent.slice(0, 6));
+    document.getElementById('findBox').value = '';
+    document.getElementById('findBox').blur();
+    if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+    closeSheets();
+    state.hills = hillsFor(p);
+    setPlace(p);
+}
+
+// What town you're near, for the label: komoot's free Photon search over OpenStreetMap
+async function nameFor(lat, lon) {
+    try {
+        const res = await fetch('https://photon.komoot.io/reverse?lat=' + lat.toFixed(3) + '&lon=' + lon.toFixed(3) + '&lang=en&limit=1');
+        if (!res.ok) return null;
+        const j = await res.json();
+        const pr = j.features && j.features[0] && j.features[0].properties;
+        if (!pr) return null;
+        const town = pr.city || pr.town || pr.village || pr.district || pr.county || pr.name;
+        return town ? [town, pr.state, pr.country].filter(Boolean).join(', ') : null;
+    } catch (e) { return null; }
+}
+
+function useLocation(silent) {
+    const btn = document.getElementById('useHere');
+    if (!navigator.geolocation) { if (!silent) btn.textContent = 'Location not available'; return; }
+    if (!silent) btn.textContent = 'Finding you…';
+    navigator.geolocation.getCurrentPosition(async pos => {
+        btn.textContent = 'Use my location';
+        const lat = pos.coords.latitude, lon = pos.coords.longitude;
+        const p = { lat, lon, name: null, label: 'Your location', here: true, tz: Intl.DateTimeFormat().resolvedOptions().timeZone };
+        choosePlace(p);
+        const named = await nameFor(lat, lon);
+        if (named && state.place === p) {
+            p.label = named;
+            store.set('place', p);
+            const recent = store.get('recent', []).filter(x => !x.here);
+            recent.unshift(p);
+            store.set('recent', recent.slice(0, 6));
+            renderText();
+        }
+    }, () => { if (!silent) btn.textContent = "Couldn't get your location"; }, { maximumAge: 1800000, timeout: 15000 });
+}
+document.getElementById('useHere').addEventListener('click', () => useLocation(false));
+
+// ---------------------------------------------------------------------------
+// Start
+// ---------------------------------------------------------------------------
+
+window.addEventListener('resize', resize);
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && state.place) {
+        compute(); renderText(); kick();
+        if (Date.now() - ((state.wx && state.wx.at) || 0) > 45 * 60000) loadWeather(state.place).then(w => { state.wx = w; compute(); renderText(); kick(); }).catch(() => {});
+    }
+});
+setInterval(() => { if (!document.hidden && state.place) { compute(); renderText(); kick(); } }, 60000);
+window.addEventListener('hashchange', () => { const p = placeFromHash(); if (p) { state.hills = hillsFor(p); setPlace(p); } });
+
+(function start() {
+    applyQuiet();
+    const p = placeFromHash() || savedPlace() || DEFAULT_PLACE;
+    state.hills = hillsFor(p);
+    resize();
+    setPlace(p);
+    // If you've already let it know where you are, start there
+    if (!placeFromHash() && !savedPlace() && navigator.permissions) {
+        navigator.permissions.query({ name: 'geolocation' }).then(r => { if (r.state === 'granted') useLocation(true); }).catch(() => {});
+    }
+})();
+
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+</script>
+</body>
+</html>
